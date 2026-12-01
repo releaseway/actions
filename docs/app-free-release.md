@@ -109,6 +109,11 @@ The npm publisher remains a step in the product's registered caller workflow.
 | npm partially completed | retry the same selected tag; public versions are skipped, remaining packages proceed |
 | tap or Pages failed | retry that delivery from the verified existing Release |
 
+If the Homebrew native job never acquired a runner, check the GitHub job's queue
+annotation. A supporting `publish.yml` revision can take `runner-overrides` in
+the caller's Homebrew job, then validate the same release through a fresh run.
+Choose a label accessible to the caller. [Homebrew runner selection guide](https://github.com/releaseway/homebrew-actions/blob/main/docs/packaging-platforms.md#select-a-native-validation-runner)
+
 `diagnostics-path` is a separate schema 1 sidecar. Existing report formats and
 public result enums remain unchanged. `already-published` proves existence;
 `published` proves verified bytes; `staged` proves submission acceptance. npm
