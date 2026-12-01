@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - id: distribution
-        uses: releaseway/actions/distribute@ffbe66ca35cbd7edcd6a10806228db76b6a84baf # v0.7.0
+        uses: releaseway/actions/distribute@b6f17f2ffe2c8fd92bdf6be4729e1e56d151bef3 # v0.8.0
         with:
           tag: ${{ inputs.tag }}
           files: install.sh
