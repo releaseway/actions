@@ -30,6 +30,9 @@ python3 test/evidence-bundle.py
 python3 test/homebrew-feature-evidence.py
 python3 test/release-set-evidence.py
 python3 test/app-free-evidence.py
+python3 scripts/verify-shared.py
+python3 test/verify-shared.py
+python3 test/shared-sync.py
 git diff --check
 ```
 
@@ -73,5 +76,34 @@ The repository release workflow freezes approval into a required
 asset afterward. See [preservation, offline verification and retry recovery](docs/release-evidence.md).
 That guide also records preserved historical sidecars. These maintainer checks
 are separate from the Action's consumer inputs.
+
+## Change shared release files
+
+`releaseway/npm-actions` and `releaseway/homebrew-actions` carry copies of the
+release scripts, tests and workflows listed in
+[`scripts/shared-manifest.json`](scripts/shared-manifest.json). This repository
+is their only source, so edit them here:
+
+1. Commit the change and push it to `main`.
+2. From this repository's root, copy the files into a checkout of each receiving
+   repository:
+
+   ```sh
+   python3 scripts/sync-shared.py --to <npm-actions checkout>
+   python3 scripts/sync-shared.py --to <homebrew-actions checkout>
+   ```
+
+   The tool copies the listed files, deletes files removed from the manifest and
+   records this commit and the file digests in the receiving repository's
+   `scripts/shared.lock.json`. It changes nothing when a receiving file matches
+   neither this repository nor its previous lock, or when a path contains a link.
+3. Commit and push each receiving repository.
+
+CI enforces this. Here, `scripts/verify-shared.py` requires every listed file.
+In the receiving repositories, `scripts/verify-shared.py --remote` fails when a
+copy differs from its lock, when copies are behind this repository's `main`, or
+when the lock records a commit that is not on `main` yet. Until they are synced,
+a shared change here therefore blocks their CI and tag releases. Dependabot
+updates to the shared workflows here also need a sync after they merge.
 
 [Back to Releaseway Actions](README.md)
