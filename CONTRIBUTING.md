@@ -1,9 +1,12 @@
 # Develop Releaseway Actions
 
-Clone this repository and use a Node.js version supported by
-[`package.json`](package.json). Run these commands from the repository
-root. Consumer workflows use the [published Actions](README.md); no repository
-clone or npm installation is needed to call them.
+Clone this repository and use Node.js 24 ([`.node-version`](.node-version)), the
+runtime the published Actions use. pnpm stops before installing or running a
+script when Node.js is older than 24 or when `node_modules` no longer matches the
+lockfile; rerun `corepack pnpm install --frozen-lockfile` after dependency
+changes. Run these commands from the repository root. Consumer workflows use the
+[published Actions](README.md); no repository clone or npm installation is
+needed to call them.
 
 With Corepack available on `PATH`, it selects the pnpm version pinned in `package.json`.
 Install GitHub CLI (`gh`) and Bash for the adapter regression tests. They use a
