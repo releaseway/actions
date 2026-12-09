@@ -11,8 +11,7 @@ SHA placeholders as described in the [reference guide](../docs/action-references
 Use the same actions SHA for the step action and optional Pages workflow.
 
 This guide describes its checkout. Read it at the selected ref before copying an
-example. Schema-free policies and filename shorthand require a ref implementing
-this contract, such as the [reviewed source candidate](https://github.com/releaseway/actions/tree/5f77f3dabb81eb518ce8fc70967b38fc4d8955d1);
+example. Schema-free policies and filename shorthand require v0.8.0 or later;
 they are unavailable in v0.7.3. [Collecting several Releases](#collect-several-releases)
 requires release-set support; merging a documentation artifact through Pages also requires
 `site-artifact-id`. Confirm support in that ref's configuration and workflow inputs. Use a

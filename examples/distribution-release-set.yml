@@ -25,8 +25,7 @@ jobs:
           printf '{"site":"documentation"}\n' > website/dist/.well-known/site.json
 
       - id: files
-        # Reviewed unified-policy source candidate; see docs/action-references.md.
-        uses: releaseway/actions/distribute@5f77f3dabb81eb518ce8fc70967b38fc4d8955d1
+        uses: releaseway/actions/distribute@b0e9c08b47715336ec6bd166b59f65a692277c7a # v0.8.2
         with:
           config: .github/distribution/release-set.json
           site: website/dist

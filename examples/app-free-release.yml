@@ -46,7 +46,7 @@ jobs:
           fetch-depth: 0
 
       - id: plan
-        uses: releaseway/actions/prepare@9a7e940e474bbe73e870bd07b78d22152a9a3ef1 # v0.8.1
+        uses: releaseway/actions/prepare@b0e9c08b47715336ec6bd166b59f65a692277c7a # v0.8.2
         with:
           mode: plan
           prerelease-id: ${{ inputs.prerelease-id }}
@@ -119,13 +119,13 @@ jobs:
           digest-mismatch: error
 
       - id: resume
-        uses: releaseway/actions/prepare@9a7e940e474bbe73e870bd07b78d22152a9a3ef1 # v0.8.1
+        uses: releaseway/actions/prepare@b0e9c08b47715336ec6bd166b59f65a692277c7a # v0.8.2
         with:
           mode: resume
           plan-path: ${{ runner.temp }}/release-plan/release-plan.json
 
       - id: publish
-        uses: releaseway/actions@9a7e940e474bbe73e870bd07b78d22152a9a3ef1 # v0.8.1
+        uses: releaseway/actions@b0e9c08b47715336ec6bd166b59f65a692277c7a # v0.8.2
         with:
           tag: ${{ steps.resume.outputs.tag }}
           commit: ${{ steps.resume.outputs.commit }}
@@ -160,7 +160,7 @@ jobs:
       # Run product-owned install/build here when npm packages need it.
       # For native packages, release must publish their configured assets first.
       - id: npm
-        uses: releaseway/npm-actions@8ebc04b638a2183c30005fdfd4484e1ba89ad1f4 # v0.7.2
+        uses: releaseway/npm-actions@a49260d61fd4b349b5ef7259c6b5d0d5a17173ff # v0.9.2
         with:
           release-tag: ${{ needs.release.outputs.tag }}
 
@@ -168,7 +168,7 @@ jobs:
     if: inputs.publish-homebrew && needs.plan.outputs.prerelease != 'true'
     needs: [plan, release]
 
-    uses: releaseway/homebrew-actions/.github/workflows/publish.yml@7e351bd4f3ea1aa0070e4d6556bb5130df2401e6 # v0.5.3
+    uses: releaseway/homebrew-actions/.github/workflows/publish.yml@4ae725a5d94aa0eab7dc8a913011c4231fd38349 # v0.6.1
     with:
       tap-repository: owner/homebrew-tap
       commit: ${{ needs.release.outputs.commit }}
@@ -188,7 +188,7 @@ jobs:
       pages: write
       id-token: write
 
-    uses: releaseway/actions/.github/workflows/distribute-pages.yml@9a7e940e474bbe73e870bd07b78d22152a9a3ef1 # v0.8.1
+    uses: releaseway/actions/.github/workflows/distribute-pages.yml@b0e9c08b47715336ec6bd166b59f65a692277c7a # v0.8.2
     with:
       tag: ${{ needs.release.outputs.tag }}
       files: version.txt
