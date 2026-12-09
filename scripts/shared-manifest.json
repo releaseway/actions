@@ -1,6 +1,7 @@
 {
   "files": [
     ".github/workflows/archive-release-evidence.yml",
+    ".github/workflows/rerun-unacquired.yml",
     ".github/workflows/tag.yml",
     "scripts/archive-release-notes.md",
     "scripts/check-docs.py",
@@ -14,6 +15,7 @@
     "scripts/release-evidence-policies.json",
     "scripts/release-inputs.py",
     "scripts/release-reuse.py",
+    "scripts/rerun-unacquired.py",
     "scripts/verify-archived-release.py",
     "scripts/verify-distribution-receipts.py",
     "scripts/verify-evidence-bundle.py",
@@ -33,6 +35,7 @@
     "test/release-preparation.py",
     "test/release-reuse.py",
     "test/release-set-evidence.py",
+    "test/rerun-unacquired.py",
     "test/verify-shared.py"
   ]
 }
