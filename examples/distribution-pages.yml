@@ -14,6 +14,6 @@ jobs:
   distribute:
     # Enable Pages in Actions mode and allow this caller ref in github-pages.
     # The caller repository's latest stable Release must contain install.sh.
-    uses: releaseway/actions/.github/workflows/distribute-pages.yml@b6f17f2ffe2c8fd92bdf6be4729e1e56d151bef3 # v0.8.0
+    uses: releaseway/actions/.github/workflows/distribute-pages.yml@9a7e940e474bbe73e870bd07b78d22152a9a3ef1 # v0.8.1
     with:
       files: install.sh
