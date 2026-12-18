@@ -143,7 +143,7 @@ notes:
     layout: standard
     authors: false
     comparison: true
-    overflow: error
+    overflow: summarize
 ```
 
 Arrays replace preset arrays; they are not concatenated. Unknown keys, duplicate
@@ -162,7 +162,7 @@ The configurable axes are:
 - `filter.exclude`: types, scopes, labels, authors, and bots
 - `render.layout`: `standard`, `compact`, `conventional`, `changelog`, `detailed`, or `scoped`
 - `render.authors` and `render.comparison`
-- `render.overflow`: `error` (default) or `summarize`
+- `render.overflow`: `summarize` (default) or `error`
 - `unmatched`: `error` or `omit`, only for `source: pull-requests`
 
 Commit-only sources cannot request label classification, label filtering, or bot
@@ -184,22 +184,31 @@ Releaseway local template.
 ### Release notes longer than GitHub allows
 
 GitHub accepts at most 125,000 characters in a release body
-([Bounded execution](#bounded-execution)). With the default
-`render.overflow: error`, longer generated notes fail before anything is
-published. The error gives the character count and the limit.
+([Bounded execution](#bounded-execution)), and release notes much shorter than
+that are already too long to read. Generated notes therefore have a reading
+budget of 30,000 characters.
 
-`render.overflow: summarize` shortens generated notes only when the full body
-is over the limit; a body within the limit is unchanged. A summarized body:
+With the default `render.overflow: summarize`, generated notes over the budget
+are shortened; a body within the budget is unchanged. With
+`render.overflow: error` the notes are never shortened, and only the GitHub
+limit applies: notes over 125,000 characters fail before anything is
+published. The error gives the character count and the limit. A body that is
+over the budget but within the limit is published unchanged.
+
+A summarized body:
 
 - keeps the Breaking Changes section in full;
 - keeps every other section heading but replaces its entries with one line such
   as `- 12 changes not listed`. In the `scoped` layout, each scope heading gets
   one such line;
-- starts with a notice that sections were shortened to fit GitHub's limit;
+- starts with a notice that sections were shortened because the notes exceed
+  the 30,000-character budget;
 - ends with the comparison link even when `render.comparison` is false.
 
-If the summarized body is still over the limit, for example because the breaking
-changes alone exceed it, preparation fails with both character counts. The
+If the summarized body is still over GitHub's 125,000-character limit, for
+example because the breaking changes alone exceed it, preparation fails with
+both character counts. A summarized body over the budget but within the limit
+is published, because Breaking Changes are always listed in full. The
 report's `overflow` records whether the body was summarized (`applied`), the full
 body's `fullCharacters` and the `summarizedSections`. `notes-existing: verify`
 compares an existing Release with the summarized body. `notes: github` and

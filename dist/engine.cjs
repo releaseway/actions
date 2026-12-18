@@ -11021,7 +11021,7 @@ var GhCliApi = class {
 
 // src/text.ts
 var MAX_NOTES_BYTES = 1024 * 1024;
-var GITHUB_RELEASE_BODY_MAX_CHARACTERS = 125e3;
+var RELEASE_NOTES_READING_BUDGET_CHARACTERS = 3e4;
 var UNSUPPORTED_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
 function assertSupportedText(value, label) {
   if (UNSUPPORTED_CONTROL.test(value)) {
@@ -11045,7 +11045,7 @@ function bodyDigest(body) {
 
 // src/prepare.ts
 var utf8 = new TextDecoder("utf-8", { fatal: true });
-var SUMMARIZED_NOTICE = `Some sections list only how many changes they contain because the full release notes exceed GitHub's limit of ${GITHUB_RELEASE_BODY_MAX_CHARACTERS} characters. Breaking changes are listed in full.`;
+var SUMMARIZED_NOTICE = `Some sections list only how many changes they contain because the full release notes exceed ${RELEASE_NOTES_READING_BUDGET_CHARACTERS} characters. Breaking changes are listed in full.`;
 function decodeUtf8(bytes, label) {
   let text2;
   try {

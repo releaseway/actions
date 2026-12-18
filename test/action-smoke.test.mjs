@@ -306,16 +306,19 @@ async function oversizedWorkspace(t) {
   // Above the 1 MiB guard kept for observed bodies; the character limit must
   // still be the reported failure.
   await writeFile(join(workspace, "large.md"), "x".repeat(1_100_000));
-  return { root, workspace, commit: git(workspace, "rev-parse", "HEAD") };
+  // Generated notes are summarized by default; this config opts into failing.
+  const errorConfig = join(root, "overflow-error.yml");
+  await writeFile(errorConfig, "version: 1\nnotes:\n  render:\n    overflow: error\n");
+  return { root, workspace, errorConfig, commit: git(workspace, "rev-parse", "HEAD") };
 }
 
 test("oversized file and custom bodies fail before the publisher with input diagnostics", async (t) => {
   const fixture = await oversizedWorkspace(t);
   for (const preview of ["true", "false"]) {
-    for (const [notes, label, file] of [
+    for (const [notes, label, file, config = ""] of [
       ["file", "notes-file", "notes.md"],
       ["file", "notes-file", "large.md"],
-      ["standard", "release notes", ""],
+      ["standard", "release notes", "", fixture.errorConfig],
     ]) {
       const writes = [];
       let spawned = false;
@@ -329,6 +332,7 @@ test("oversized file and custom bodies fail before the publisher with input diag
             INPUT_COMMIT: fixture.commit,
             INPUT_NOTES: notes,
             INPUT_NOTES_FILE: file,
+            INPUT_NOTES_CONFIG: config,
             INPUT_NOTES_PREVIEW: preview,
           }),
           api: new FakeApi(null),

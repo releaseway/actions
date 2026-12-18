@@ -488,7 +488,7 @@ test("report distinguishes mutable tag bases from pinned commit bases", () => {
   assert.equal(commitReport.metadata.rangeSelectionMutable, false);
 });
 
-test("render.overflow accepts error or summarize and defaults to error for every preset", () => {
+test("render.overflow accepts error or summarize and defaults to summarize for every preset", () => {
   for (const value of ["error", "summarize"]) {
     const document = parseConfigText(`version: 1\nnotes:\n  render:\n    overflow: ${value}\n`, ".yml");
     assert.equal(resolveConfig("standard", document).policy.render.overflow, value);
@@ -498,8 +498,8 @@ test("render.overflow accepts error or summarize and defaults to error for every
     assert.throws(() => resolveConfig("standard", document), /config\.notes\.render\.overflow/);
   }
   for (const preset of ["standard", "compact", "conventional", "changelog", "detailed", "scoped", "pull-requests", "hybrid"]) {
-    assert.equal(presetPolicy(preset).render.overflow, "error");
-    assert.equal(resolveConfig(preset, null).policy.render.overflow, "error");
+    assert.equal(presetPolicy(preset).render.overflow, "summarize");
+    assert.equal(resolveConfig(preset, null).policy.render.overflow, "summarize");
   }
 });
 
@@ -551,6 +551,26 @@ test("summarize keeps bodies within the limit byte-identical to error mode", asy
   assert.equal(JSON.parse(await readFile(error.reportPath, "utf8")).effectivePolicy.render.overflow, "error");
 });
 
+test("bodies between the 30,000-character reading budget and GitHub's limit are summarized by default only", async (t) => {
+  // About 45,000 characters: over the reading budget, far below 125,000.
+  const fixture = await releaseFixture(t, [
+    `feat(cli): ${"a".repeat(15_000)}`,
+    `feat(ui): ${"b".repeat(15_000)}`,
+    `fix(core): ${"c".repeat(15_000)}`,
+  ]);
+  const optOut = await fixture.prepare("opt-out", { overflow: "error" });
+  const optOutReport = JSON.parse(await readFile(optOut.reportPath, "utf8"));
+  assert.deepEqual(optOutReport.overflow, { applied: false, fullCharacters: null, summarizedSections: [] });
+  assert.ok(optOutReport.body.characters > 30_000 && optOutReport.body.characters < 125_000);
+  assert.match(optOut.body, /aaaa/);
+  const byDefault = await fixture.prepare("default", {});
+  const report = JSON.parse(await readFile(byDefault.reportPath, "utf8"));
+  assert.equal(report.overflow.applied, true);
+  assert.equal(report.overflow.fullCharacters, optOutReport.body.characters);
+  assert.ok(report.body.characters < 30_000);
+  assert.doesNotMatch(byDefault.body, /aaaa|bbbb|cccc/);
+});
+
 test("summarize replaces ordinary entries with counts while keeping breaking changes and the comparison", async (t) => {
   const fixture = await releaseFixture(t, [
     "feat(api)!: replace the request format\n\nBREAKING CHANGE: migrate every caller",
@@ -558,9 +578,11 @@ test("summarize replaces ordinary entries with counts while keeping breaking cha
     `feat(ui): ${"b".repeat(45_000)}`,
     `fix(core): ${"c".repeat(45_000)}`,
   ]);
-  await assert.rejects(fixture.prepare("default", {}), (error) =>
+  await assert.rejects(fixture.prepare("opt-out", { overflow: "error" }), (error) =>
     error.code === "INVALID_INPUT" &&
     /^release notes has \d+ characters; .*125000.*notes\.render\.overflow: summarize/.test(error.message));
+  const byDefault = await fixture.prepare("default", {});
+  assert.equal(JSON.parse(await readFile(byDefault.reportPath, "utf8")).overflow.applied, true);
   for (const [layout, sections] of [
     ["standard", [["Features", 2], ["Fixes", 1]]],
     ["changelog", [["Added", 2], ["Fixed", 1]]],
@@ -572,7 +594,7 @@ test("summarize replaces ordinary entries with counts while keeping breaking cha
     assert.ok(report.overflow.fullCharacters > 125_000, String(report.overflow.fullCharacters));
     assert.deepEqual(report.overflow.summarizedSections, sections.map(([title]) => title));
     assert.equal(report.body.characters, [...prepared.body].length);
-    assert.match(prepared.body, /^> \*\*Note:\*\* Some sections list only how many changes they contain because the full release notes exceed GitHub's limit of 125000 characters\./);
+    assert.match(prepared.body, /^> \*\*Note:\*\* Some sections list only how many changes they contain because the full release notes exceed 30000 characters\./);
     assert.match(prepared.body, /## Breaking Changes\n\n- \*\*api:\*\* replace the request format .*\n  - migrate every caller\n/);
     for (const [title, count] of sections) {
       assert.match(prepared.body, new RegExp(`## ${title}\\n\\n- ${count} ${count === 1 ? "change" : "changes"} not listed\\n`));

@@ -132,7 +132,7 @@ function basePolicy(preset: NotesMode, layout: RenderLayout): EffectiveNotesPoli
       layout,
       authors: layout === "detailed",
       comparison: true,
-      overflow: "error",
+      overflow: "summarize",
     },
     unmatched: "error",
   };
