@@ -276,9 +276,39 @@ aliases:
 
 Explicit tags may include published prereleases. Missing or draft tags fail.
 Use either `tags` or `tag-prefix`/`range`. Alias `tag` must be selected;
-`select: highest-stable` requires a range. Alias `from` names a required file's
-mapped `to`, and alias `to` names its public destination. An alias whose chosen
+`select: highest-stable` requires a range. Alias `from` names a mapped `to` from
+`files`, and alias `to` names its public destination. An alias whose chosen
 Release has no files fails; there is no fallback to an older complete Release.
+An optional file can be an alias source, but the chosen alias Release must
+contain it. If that Release lacks it, preparation fails before any download and
+names the Release tag, the alias source and its `aliases.files` entry; it does
+not take the file from an older Release.
+
+For example, a file added in a later version can still have a fixed URL. Older
+Releases only need the installers:
+
+```yaml
+releases:
+  tags: [v0.2.1, v0.3.0]
+
+files:
+  - install.sh
+  - install.ps1
+  - from: update.json
+    to: update.json
+    required: false
+
+aliases:
+  tag: v0.3.0
+  files:
+    - install.sh
+    - install.ps1
+    - update.json
+```
+
+The result contains `v0.3.0/update.json` and the root `update.json`, whose
+report entry has `aliasOf: v0.3.0/update.json`; `v0.2.1/update.json` is not
+created.
 
 Files use exact flat asset names and exact portable relative destinations.
 `required` defaults to true, and at least one file must be required. With
@@ -287,9 +317,9 @@ as `skipped-empty`. If any configured asset is present but a required asset is
 missing, preparation fails. The default `on-empty: error` rejects empty Releases.
 No matching Releases, or all Releases skipped, also fails even with a site baseline.
 Globs, filename templates and regular expressions are not supported in release-set policies.
-`aliases.files` also accepts strings. Each string names the required mapping's
-public `to` and copies it to the same alias destination; it does not name the
-original asset before renaming. Optional files cannot be alias sources.
+`aliases.files` also accepts strings. Each string names a required or optional
+mapping's public `to` and copies it to the same alias destination; it does not
+name the original asset before renaming.
 
 ### Merge with your documentation build
 
