@@ -303,13 +303,20 @@ async function oversizedWorkspace(t) {
   git(workspace, "commit", "-q", "-m", `feat: ${"y".repeat(125_001)}`);
   git(workspace, "tag", "v1.0.0");
   git(workspace, "push", "-q", "origin", "main", "--tags");
+  // Above the 1 MiB guard kept for observed bodies; the character limit must
+  // still be the reported failure.
+  await writeFile(join(workspace, "large.md"), "x".repeat(1_100_000));
   return { root, workspace, commit: git(workspace, "rev-parse", "HEAD") };
 }
 
 test("oversized file and custom bodies fail before the publisher with input diagnostics", async (t) => {
   const fixture = await oversizedWorkspace(t);
   for (const preview of ["true", "false"]) {
-    for (const [notes, label] of [["file", "notes-file"], ["standard", "release notes"]]) {
+    for (const [notes, label, file] of [
+      ["file", "notes-file", "notes.md"],
+      ["file", "notes-file", "large.md"],
+      ["standard", "release notes", ""],
+    ]) {
       const writes = [];
       let spawned = false;
       await assert.rejects(
@@ -321,7 +328,7 @@ test("oversized file and custom bodies fail before the publisher with input diag
             RUNNER_TEMP: fixture.root,
             INPUT_COMMIT: fixture.commit,
             INPUT_NOTES: notes,
-            INPUT_NOTES_FILE: notes === "file" ? "notes.md" : "",
+            INPUT_NOTES_FILE: file,
             INPUT_NOTES_PREVIEW: preview,
           }),
           api: new FakeApi(null),
@@ -337,6 +344,7 @@ test("oversized file and custom bodies fail before the publisher with input diag
         (error) => {
           assert.equal(error.code, "INVALID_INPUT");
           assert.ok(error.message.startsWith(`${label} has `), error.message);
+          if (file === "large.md") assert.match(error.message, /has 1100000 characters/);
           assert.match(error.message, /has \d+ characters/);
           assert.match(error.message, /125000/);
           return true;

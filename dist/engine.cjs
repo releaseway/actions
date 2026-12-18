@@ -11054,13 +11054,13 @@ function decodeUtf8(bytes, label) {
     throw new Error(`${label} must contain valid UTF-8`);
   }
   assertSupportedText(text2, label);
-  assertNotesSize(text2, label);
   return text2;
 }
 async function verifyReleaseBody(options) {
   const api = options.api ?? new GhCliApi();
   const bytes = await (0, import_promises.readFile)(options.expectedPath);
   const expected = decodeUtf8(bytes, "prepared release notes");
+  assertNotesSize(expected, "prepared release notes");
   const actual = await api.releaseBody(
     options.repository,
     options.releaseId

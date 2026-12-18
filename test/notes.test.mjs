@@ -582,6 +582,21 @@ test("summarize replaces ordinary entries with counts while keeping breaking cha
   }
 });
 
+test("full custom bodies above 1 MiB still reach the character limit and summarization", async (t) => {
+  // Nine ~120,000-character subjects render a full body above the 1 MiB guard
+  // kept for observed bodies.
+  const fixture = await releaseFixture(t, Array.from({ length: 9 }, (_, i) => `feat(cli): ${String(i).repeat(120_000)}`));
+  await assert.rejects(fixture.prepare("error", { overflow: "error" }), (error) =>
+    error.code === "INVALID_INPUT" &&
+    /^release notes has \d{7} characters; .*125000/.test(error.message));
+  const prepared = await fixture.prepare("summarize", { overflow: "summarize" });
+  const report = JSON.parse(await readFile(prepared.reportPath, "utf8"));
+  assert.equal(report.overflow.applied, true);
+  assert.ok(report.overflow.fullCharacters > 1024 * 1024, String(report.overflow.fullCharacters));
+  assert.deepEqual(report.overflow.summarizedSections, ["Features"]);
+  assert.match(prepared.body, /## Features\n\n- 9 changes not listed\n/);
+});
+
 test("summarize still fails when breaking changes alone exceed the limit", async (t) => {
   const fixture = await releaseFixture(t, [`feat!: ${"z".repeat(125_001)}`]);
   await assert.rejects(fixture.prepare("breaking", { overflow: "summarize" }), (error) =>

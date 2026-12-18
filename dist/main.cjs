@@ -11635,14 +11635,6 @@ function assertSupportedText(value, label) {
     throw new Error(`${label} contains unsupported control characters`);
   }
 }
-function assertNotesSize(value, label = "release notes") {
-  const bytes = Buffer.byteLength(value, "utf8");
-  if (bytes > MAX_NOTES_BYTES) {
-    throw new Error(
-      `${label} exceeds maximum size ${MAX_NOTES_BYTES} bytes`
-    );
-  }
-}
 function countCharacters(value) {
   let characters = 0;
   for (const _ of value) characters++;
@@ -11979,12 +11971,11 @@ function decodeUtf8(bytes, label) {
     throw new Error(`${label} must contain valid UTF-8`);
   }
   assertSupportedText(text2, label);
-  assertNotesSize(text2, label);
   return text2;
 }
-function validatePreparedBody(body, label = "release notes") {
+function validatePreparedBody(body, label, hint) {
   assertSupportedText(body, label);
-  assertNotesSize(body, label);
+  assertGitHubBodyLimit(body, label, hint);
   return body;
 }
 function digestText(text2) {
@@ -12051,8 +12042,10 @@ async function prepareNotes(options) {
     const bytes = await (0, import_promises3.readFile)(
       (0, import_node_path4.resolve)(options.workspace, options.inputs.notesFile)
     );
-    const body = decodeUtf8(bytes, "notes-file");
-    assertGitHubBodyLimit(body, "notes-file");
+    const body = validatePreparedBody(
+      decodeUtf8(bytes, "notes-file"),
+      "notes-file"
+    );
     return writePrepared(
       output,
       body,
@@ -12115,7 +12108,6 @@ async function prepareNotes(options) {
       generated.body,
       "GitHub-generated release notes"
     );
-    assertGitHubBodyLimit(body, "GitHub-generated release notes");
     return writePrepared(
       output,
       body,
@@ -12223,7 +12215,7 @@ async function prepareNotes(options) {
       renderReleaseNotes(changes, policy, renderContext),
       visibleNotices
     );
-    validatePreparedBody(body);
+    assertSupportedText(body, "release notes");
     let overflow = {
       applied: false,
       fullCharacters: null,
@@ -12240,19 +12232,18 @@ async function prepareNotes(options) {
         ...visibleNotices,
         SUMMARIZED_NOTICE
       ]);
-      validatePreparedBody(body);
+      validatePreparedBody(
+        body,
+        "summarized release notes",
+        `The full release notes had ${fullCharacters} characters. Narrow the release range`
+      );
       overflow = {
         applied: true,
         fullCharacters,
         summarizedSections: summarized.summarizedSections
       };
-      assertGitHubBodyLimit(
-        body,
-        "summarized release notes",
-        `The full release notes had ${fullCharacters} characters. Narrow the release range`
-      );
     } else {
-      assertGitHubBodyLimit(
+      validatePreparedBody(
         body,
         "release notes",
         "Set notes.render.overflow: summarize or narrow the release range"
