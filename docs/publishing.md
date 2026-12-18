@@ -211,7 +211,9 @@ both character counts. A summarized body over the budget but within the limit
 is published, because Breaking Changes are always listed in full. The
 report's `overflow` records whether the body was summarized (`applied`), the full
 body's `fullCharacters` and the `summarizedSections`. `notes-existing: verify`
-compares an existing Release with the summarized body. `notes: github` and
+compares an existing Release with the summarized body, so a Release whose
+30,000 to 125,000 character body was published in full by an earlier version
+needs `render.overflow: error` to verify. `notes: github` and
 `notes: file` are never summarized.
 
 ## Range selection

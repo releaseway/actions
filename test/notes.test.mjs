@@ -571,6 +571,22 @@ test("bodies between the 30,000-character reading budget and GitHub's limit are 
   assert.doesNotMatch(byDefault.body, /aaaa|bbbb|cccc/);
 });
 
+test("the reading budget boundary is exactly 30,000 characters", async (t) => {
+  const subject = async (length) => `feat(cli): ${"a".repeat(length)}`;
+  const probe = await releaseFixture(t, [await subject(1000)]);
+  const probed = JSON.parse(await readFile((await probe.prepare("probe", { overflow: "error" })).reportPath, "utf8"));
+  // The subject appears once, so the body grows one character per character.
+  const exact = 1000 + (30_000 - probed.body.characters);
+  for (const [extra, applied] of [[0, false], [1, true]]) {
+    const fixture = await releaseFixture(t, [await subject(exact + extra)]);
+    const prepared = await fixture.prepare("default", {});
+    const report = JSON.parse(await readFile(prepared.reportPath, "utf8"));
+    assert.equal(report.overflow.applied, applied);
+    if (!applied) assert.equal(report.body.characters, 30_000);
+    else assert.equal(report.overflow.fullCharacters, 30_001);
+  }
+});
+
 test("summarize replaces ordinary entries with counts while keeping breaking changes and the comparison", async (t) => {
   const fixture = await releaseFixture(t, [
     "feat(api)!: replace the request format\n\nBREAKING CHANGE: migrate every caller",
