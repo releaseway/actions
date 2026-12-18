@@ -137,6 +137,12 @@ if args[0] == "api":
         sys.exit(0)
 
     if "-X" in args and "POST" in args:
+        if state.get("create_validation_error") is not None:
+            # Like gh: the raw JSON response goes to stdout (without --jq),
+            # only the top-level message to stderr.
+            sys.stdout.write(state["create_validation_error"])
+            print("gh: Validation Failed (HTTP 422)", file=sys.stderr)
+            sys.exit(1)
         if state.get("concurrent_create"):
             state["concurrent_create"] = False
             state["release"] = {
@@ -625,6 +631,42 @@ def main():
         assert len(state["release"]["assets"]) == 2
         assert "state=resumed-draft" in output
         assert "state=created" not in output
+
+        validation_error = json.dumps({
+            "message": "Validation Failed",
+            "errors": [{
+                "resource": "Release",
+                "code": "custom",
+                "field": "body",
+                "message": "body is too long (maximum is 125000 characters)",
+            }],
+            "documentation_url": "https://docs.github.com/rest/releases/releases#create-a-release",
+            "status": "422",
+        })
+        result, state, output = run_case(
+            work, fakebin, tmp, commit, assets,
+            {"immutable_enabled": True, "release": None, "create_validation_error": validation_error},
+        )
+        require_failure(result, "failed to create draft release v1.0.0: " + validation_error)
+        require_failure(result, "body is too long (maximum is 125000 characters)")
+        assert state["release"] is None
+        assert output == ""
+
+        # Two-byte characters show the limit counts bytes; the 2,000-byte cut
+        # falls after a complete character so stderr stays valid UTF-8.
+        long_error = '{"message":"Validation Failed",\r\n"errors":["' + "éx\r\n" * 1500 + '"]}\n'
+        result, state, _ = run_case(
+            work, fakebin, tmp, commit, assets,
+            {"immutable_enabled": True, "release": None, "create_validation_error": long_error},
+        )
+        prefix = "::error::failed to create draft release v1.0.0: "
+        lines = [line for line in result.stderr.split("\n") if line.startswith(prefix)]
+        assert len(lines) == 1, result.stderr
+        response = lines[0][len(prefix):]
+        assert "\r" not in response, repr(response)
+        assert response.startswith('{"message":"Validation Failed","errors":["'), response[:80]
+        assert len(response.encode()) == 2000, len(response.encode())
+        assert state["release"] is None
 
         result, state, output = run_case(
             work,

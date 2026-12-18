@@ -383,11 +383,19 @@ create_draft_release() {
     args+=(-F "body=@$INPUT_NOTES_FILE")
   fi
 
-  row="$(
+  RELEASE_ACTIONS_CREATE_RESPONSE=""
+  if ! row="$(
     api \
       "${args[@]}" \
       --jq '[.id, (.draft|tostring), (.prerelease|tostring), (.immutable|tostring), .html_url] | @tsv'
-  )" || return 1
+  )"; then
+    # On HTTP errors gh prints only the top-level message to stderr and the raw
+    # JSON response, including validation details, to stdout.
+    RELEASE_ACTIONS_CREATE_RESPONSE="$(
+      printf '%s' "$row" | LC_ALL=C tr -d '\r\n' | LC_ALL=C head -c 2000 || true
+    )"
+    return 1
+  fi
 
   IFS=$'\t' read -r RELEASE_ID RELEASE_DRAFT RELEASE_PRERELEASE RELEASE_IMMUTABLE RELEASE_URL <<<"$row"
   [ -n "$RELEASE_ID" ] || return 1
@@ -611,7 +619,8 @@ main() {
     RELEASE_ACTIONS_DIAG_REMOTE="unknown"
     if ! create_draft_release; then
       # A concurrent publisher may have created the same release after our lookup.
-      find_release || die "failed to create draft release $INPUT_TAG"
+      find_release ||
+        die "failed to create draft release $INPUT_TAG${RELEASE_ACTIONS_CREATE_RESPONSE:+: $RELEASE_ACTIONS_CREATE_RESPONSE}"
       [ "$RELEASE_PRERELEASE" = "${INPUT_PRERELEASE:-false}" ] ||
         die "concurrent release prerelease state does not match requested state: $INPUT_TAG"
 
