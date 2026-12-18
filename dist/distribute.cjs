@@ -9936,8 +9936,8 @@ function parsePolicy(value, shorthand) {
     if ("tag" in a && typeof a.tag !== "string") invalid(["aliases", "tag"], "Alias tag must be a string");
     if ("select" in a && (a.select !== "highest-stable" || "tags" in releases)) invalid(["aliases", "select"], "highest-stable aliases need a range selector");
     const aliasFiles = mappings(a.files, false, shorthand, ["aliases", "files"]).map(({ from, to }, index) => ({ from: atPath(["aliases", "files", index], () => publicPath(from)), to }));
-    const missing = aliasFiles.findIndex((m) => !files.some((f) => f.required && f.to === m.from));
-    if (missing !== -1) invalid(["aliases", "files", missing], "Alias from must name a required mapped target");
+    const missing = aliasFiles.findIndex((m) => !files.some((f) => f.to === m.from));
+    if (missing !== -1) invalid(["aliases", "files", missing], "Alias from must name a mapped target");
     aliases = { ...typeof a.tag === "string" ? { tag: atPath(["aliases", "tag"], () => publicPath(a.tag)) } : { select: "highest-stable" }, files: aliasFiles };
   }
   return { schema: 2, releases, files, ...aliases ? { aliases } : {} };
@@ -10286,8 +10286,9 @@ async function prepareReleaseSet(o, env, deadline, config, client) {
       records.push(record);
       if (record.status === "skipped-empty" && r.tag === discovered.alias?.tag) throw new Error("Alias Release has no required assets");
       for (const file of files) planned.push({ record, file, to: `${r.tag}/${file.to}` });
-      if (r.tag === discovered.alias?.tag) for (const a of config.aliases.files) {
+      if (r.tag === discovered.alias?.tag) for (const [i, a] of config.aliases.files.entries()) {
         const file = files.find((f) => f.to === a.from);
+        if (!file) throw new Error(`Alias Release ${quoted(r.tag)} is missing alias source ${quoted(a.from)} at aliases.files[${i}]`);
         planned.push({ record, file, to: a.to, aliasOf: `${r.tag}/${file.to}` });
       }
     }
@@ -10351,6 +10352,7 @@ function validateSetReport(value) {
   const ids = /* @__PURE__ */ new Set(), tags = /* @__PURE__ */ new Set();
   const expected = /* @__PURE__ */ new Map();
   const full = (p) => source.destination ? `${source.destination}/${p}` : p;
+  const aliasTargets = /* @__PURE__ */ new Set();
   for (const r of source.releases) {
     if (!positiveId(r.releaseId) || ids.has(r.releaseId) || tags.has(r.tag) || typeof r.commit !== "string" || !/^[a-f0-9]{40}$/.test(r.commit) || typeof r.prerelease !== "boolean" || typeof r.immutable !== "boolean") throw new Error("Invalid Release-set candidate identity");
     publicPath(r.tag);
@@ -10359,6 +10361,7 @@ function validateSetReport(value) {
     const selected = selectAssets(config, r.assets, 8 * 1024 ** 3);
     if (selected.status !== r.status || selected.assets.length !== r.assets.length) throw new Error("Release-set candidate classification mismatch");
     for (const f of selected.files) {
+      if (r.tag === source.aliasTag) aliasTargets.add(f.to);
       const fields = { releaseId: r.releaseId, assetId: f.asset.id, from: f.asset.name, size: f.asset.size, digest: f.asset.digest };
       const path = full(`${r.tag}/${f.to}`);
       if (expected.has(path)) throw new Error("Duplicate Release-set target");
@@ -10371,7 +10374,7 @@ function validateSetReport(value) {
     }
   }
   const chosen = selectReleases(config, source.releases.map((r) => ({ id: r.releaseId, tag: r.tag, draft: false, prerelease: r.prerelease, immutable: r.immutable })));
-  if (chosen.releases.length !== source.releases.length || (chosen.alias?.tag ?? null) !== source.aliasTag || source.aliasTag && source.releases.find((r) => r.tag === source.aliasTag)?.status !== "selected" || !expected.size) throw new Error("Invalid Release-set selection or alias");
+  if (chosen.releases.length !== source.releases.length || (chosen.alias?.tag ?? null) !== source.aliasTag || source.aliasTag && (source.releases.find((r) => r.tag === source.aliasTag)?.status !== "selected" || config.aliases?.files.some((a) => !aliasTargets.has(a.from))) || !expected.size) throw new Error("Invalid Release-set selection or alias");
   if (!("baseline" in value) || value.base !== Boolean(value.baseline)) throw new Error("Invalid baseline provenance");
   if (value.baseline && !["local-site", "workflow-artifact"].includes(value.baseline.kind)) throw new Error("Invalid baseline kind");
   if (value.baseline?.kind === "workflow-artifact") {

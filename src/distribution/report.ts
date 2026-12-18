@@ -27,6 +27,7 @@ function validateSetReport(value:any) {
   const ids=new Set<number>(),tags=new Set<string>();
   const expected=new Map<string,{releaseId:number;assetId:number;from:string;size:number;digest:string;aliasOf?:string}>();
   const full=(p:string)=>source.destination ? `${source.destination}/${p}` : p;
+  const aliasTargets=new Set<string>();
   for (const r of source.releases) {
     if (!positiveId(r.releaseId) || ids.has(r.releaseId) || tags.has(r.tag) || typeof r.commit!=="string" || !/^[a-f0-9]{40}$/.test(r.commit) ||
         typeof r.prerelease!=="boolean" || typeof r.immutable!=="boolean") throw new Error("Invalid Release-set candidate identity");
@@ -34,6 +35,7 @@ function validateSetReport(value:any) {
     const selected=selectAssets(config,r.assets,8*1024**3);
     if (selected.status!==r.status || selected.assets.length!==r.assets.length) throw new Error("Release-set candidate classification mismatch");
     for (const f of selected.files) {
+      if (r.tag===source.aliasTag) aliasTargets.add(f.to);
       const fields={releaseId:r.releaseId,assetId:f.asset.id,from:f.asset.name,size:f.asset.size,digest:f.asset.digest};
       const path=full(`${r.tag}/${f.to}`);
       if (expected.has(path)) throw new Error("Duplicate Release-set target");
@@ -47,7 +49,8 @@ function validateSetReport(value:any) {
   }
   const chosen=selectReleases(config,source.releases.map(r=>({id:r.releaseId,tag:r.tag,draft:false,prerelease:r.prerelease,immutable:r.immutable})));
   if (chosen.releases.length!==source.releases.length || (chosen.alias?.tag??null)!==source.aliasTag ||
-      (source.aliasTag && source.releases.find(r=>r.tag===source.aliasTag)?.status!=="selected") || !expected.size) throw new Error("Invalid Release-set selection or alias");
+      (source.aliasTag && (source.releases.find(r=>r.tag===source.aliasTag)?.status!=="selected" ||
+        config.aliases?.files.some(a=>!aliasTargets.has(a.from)))) || !expected.size) throw new Error("Invalid Release-set selection or alias");
   if (!("baseline" in value) || value.base!==Boolean(value.baseline)) throw new Error("Invalid baseline provenance");
   if (value.baseline && !["local-site","workflow-artifact"].includes(value.baseline.kind)) throw new Error("Invalid baseline kind");
   if (value.baseline?.kind==="workflow-artifact") {

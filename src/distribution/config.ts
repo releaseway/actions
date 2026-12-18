@@ -97,8 +97,8 @@ function parsePolicy(value: unknown, shorthand: boolean): DistributionConfig {
     if ("tag" in a && typeof a.tag !== "string") invalid(["aliases","tag"],"Alias tag must be a string");
     if ("select" in a && (a.select !== "highest-stable" || "tags" in releases)) invalid(["aliases","select"],"highest-stable aliases need a range selector");
     const aliasFiles = mappings(a.files,false,shorthand,["aliases","files"]).map(({from,to},index) => ({from:atPath(["aliases","files",index],() => publicPath(from)),to}));
-    const missing = aliasFiles.findIndex(m => !files.some(f => f.required && f.to === m.from));
-    if (missing !== -1) invalid(["aliases","files",missing],"Alias from must name a required mapped target");
+    const missing = aliasFiles.findIndex(m => !files.some(f => f.to === m.from));
+    if (missing !== -1) invalid(["aliases","files",missing],"Alias from must name a mapped target");
     aliases = { ...(typeof a.tag === "string" ? {tag:atPath(["aliases","tag"],() => publicPath(a.tag as string))} : {select:"highest-stable" as const}), files:aliasFiles };
   }
   return { schema:2, releases, files, ...(aliases ? {aliases} : {}) };

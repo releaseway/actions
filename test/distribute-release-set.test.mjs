@@ -34,6 +34,11 @@ test("schema2 rejects ambiguous/null/unknown policy, optional-only and invalid a
   assert.throws(()=>config({releases:{tags:["v1"]},aliases:{select:"highest-stable",files:[{from:"install.sh",to:"install.sh"}]}}));
   assert.throws(()=>parseConfig({schema:1,releases:{tags:["v1"]},files:[{from:"a",to:"a"}]}),/releases is not allowed with schema: 1/);
 });
+test("aliases may name optional mapped targets but not unmapped names",()=>{
+  const c=parseConfig({releases:{tags:["v0.2.1","v0.3.0"]},files:["install.sh","install.ps1",{from:"update.json",to:"update.json",required:false}],aliases:{tag:"v0.3.0",files:["install.sh","install.ps1","update.json"]}});
+  assert.deepEqual(c.aliases.files.map(a=>a.from),["install.sh","install.ps1","update.json"]);
+  assert.throws(()=>config({aliases:{select:"highest-stable",files:["missing"]}}),{message:"Alias from must name a mapped target at aliases.files[0]"});
+});
 test("range selection sorts SemVer, excludes sidecars/build metadata and separates prerelease flags",()=>{
   const items=[summary("v1.9.0",1),summary("v1.10.0",2),summary("v1.11.0",3,true),summary("v1.12.0-beta.1",4),summary("evidence-v1.0.0",5),summary("v1.8.0+build",6),summary("v2.0.0",7),summary("v1.13.0",8,false,true)];
   const c=config({aliases:{select:"highest-stable",files:[{from:"install.sh",to:"install.sh"}]}});
@@ -231,4 +236,51 @@ test("present optional assets are inventoried while global deadline failures cle
   const g=await preparation(t);
   await assert.rejects(prepareReleaseSet(options(g.env),g.env,Date.now()-1,parseConfig(g.raw),provider()),/deadline/);
   assert.deepEqual(await readdir(g.env.RUNNER_TEMP),[]);assert.equal(await readFile(g.env.GITHUB_OUTPUT,"utf8"),"");
+});
+
+const optionalAlias={aliases:{select:"highest-stable",files:["install.sh",{from:"optional",to:"optional"}]}};
+const explicitOptionalAlias={releases:{tags:["v1.1.0","v1.2.0"]},aliases:{tag:"v1.2.0",files:["install.sh",{from:"optional",to:"optional"}]}};
+async function optionalAliasReport(t,env={}) {
+  const f=await preparation(t,optionalAlias),api=provider();
+  api.releases[2].assets.push({...asset("optional",32),bytes:"ok"});
+  const result=await distribute({...f.env,...env},api);
+  return {api,result,report:JSON.parse(await readFile(result.report))};
+}
+test("an optional alias source present in the alias Release is verified, copied and reported",async t=>{
+  const {api,result,report}=await optionalAliasReport(t);
+  assert.equal(await readFile(join(result.path,"v1.2.0/optional"),"utf8"),"ok");
+  assert.equal(await readFile(join(result.path,"optional"),"utf8"),"ok");
+  assert.ok(!report.files.some(f=>f.path==="v1.1.0/optional"));
+  const alias=report.files.find(f=>f.path==="optional");
+  assert.deepEqual([alias.releaseId,alias.assetId,alias.aliasOf],[3,32,"v1.2.0/optional"]);
+  assert.equal(reportShape(report).length,7);
+  assert.deepEqual(api.downloads,[21,31,32]);
+  const attested=await optionalAliasReport(t,{INPUT_VERIFICATION:"attested"});
+  assert.ok(attested.api.verifyCalls.includes("v1.2.0"));
+  assert.deepEqual(attested.api.downloads,[21,31,32]);
+});
+test("an alias Release without an optional alias source fails before downloads without fallback",async t=>{
+  for(const overrides of [optionalAlias,explicitOptionalAlias]) {
+    const f=await preparation(t,overrides),api=provider();
+    api.releases[1].assets.push({...asset("optional",22),bytes:"ok"});
+    await assert.rejects(distribute(f.env,api),/Alias Release "v1\.2\.0" is missing alias source "optional" at aliases\.files\[1\]/);
+    assert.equal(await readFile(f.env.GITHUB_OUTPUT,"utf8"),"");
+    assert.ok(!(await readdir(f.env.RUNNER_TEMP)).some(n=>n.startsWith("releaseway-source-")));
+    assert.equal(api.downloads.length,0);
+  }
+});
+test("report2 rejects an alias Release record that drops its optional alias source",async t=>{
+  const {report}=await optionalAliasReport(t),bad=structuredClone(report);
+  const record=bad.source.releases.find(r=>r.tag==="v1.2.0");
+  record.assets=record.assets.filter(a=>a.name!=="optional");
+  bad.files=bad.files.filter(f=>f.path!=="v1.2.0/optional" && f.path!=="optional");
+  bad.digest=contentDigest(bad.files);
+  assert.equal(record.status,"selected");
+  assert.throws(()=>reportShape(bad),/Invalid Release-set selection or alias/);
+  const aliasOnly=structuredClone(report);
+  aliasOnly.files=aliasOnly.files.filter(f=>f.path!=="optional");aliasOnly.digest=contentDigest(aliasOnly.files);
+  assert.throws(()=>reportShape(aliasOnly),/missing selected files/);
+  const assetsOnly=structuredClone(report),only=assetsOnly.source.releases.find(r=>r.tag==="v1.2.0");
+  only.assets=only.assets.filter(a=>a.name!=="optional");
+  assert.throws(()=>reportShape(assetsOnly));
 });

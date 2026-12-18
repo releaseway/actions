@@ -2,6 +2,7 @@ import { compare, prerelease, satisfies, valid } from "semver";
 import type { ReleaseSetConfig, RequiredMapping } from "./config.ts";
 import type { ReleaseClient } from "./gh.ts";
 import { assertTargets, publicPath } from "./paths.ts";
+import { quoted } from "./config-errors.ts";
 import { repositoryName } from "./release.ts";
 import { snapshotRelease } from "./release.ts";
 import { createHash } from "node:crypto";
@@ -139,8 +140,9 @@ export async function prepareReleaseSet(o: Options, env: Environment, deadline: 
       records.push(record);
       if (record.status==="skipped-empty" && r.tag===discovered.alias?.tag) throw new Error("Alias Release has no required assets");
       for (const file of files) planned.push({record,file,to:`${r.tag}/${file.to}`});
-      if (r.tag===discovered.alias?.tag) for (const a of config.aliases!.files) {
-        const file=files.find(f=>f.to===a.from)!;
+      if (r.tag===discovered.alias?.tag) for (const [i,a] of config.aliases!.files.entries()) {
+        const file=files.find(f=>f.to===a.from);
+        if (!file) throw new Error(`Alias Release ${quoted(r.tag)} is missing alias source ${quoted(a.from)} at aliases.files[${i}]`);
         planned.push({record,file,to:a.to,aliasOf:`${r.tag}/${file.to}`});
       }
     }
