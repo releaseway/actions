@@ -8,7 +8,20 @@ import { commitRecord } from "../src/model.ts";
 import { presetPolicy } from "../src/policy.ts";
 import { renderReleaseNotes } from "../src/render.ts";
 import { buildNotesReport } from "../src/report.ts";
-import { assertNotesSize, MAX_NOTES_BYTES } from "../src/text.ts";
+import {
+  assertGitHubBodyLimit,
+  assertNotesSize,
+  GITHUB_RELEASE_BODY_MAX_CHARACTERS,
+  MAX_NOTES_BYTES,
+} from "../src/text.ts";
+import {
+  observeExistingBody,
+  prepareNotes,
+  verifyReleaseBody,
+} from "../src/prepare.ts";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const shas = {
   breaking: "1111111111111111111111111111111111111111",
@@ -343,6 +356,98 @@ test("release-note text size is bounded before publication", () => {
     () => assertNotesSize("x".repeat(MAX_NOTES_BYTES + 1)),
     /exceeds maximum size/,
   );
+});
+
+test("GitHub body limit counts Unicode code points, not bytes or UTF-16 units", () => {
+  assert.equal(GITHUB_RELEASE_BODY_MAX_CHARACTERS, 125_000);
+  assert.equal(assertGitHubBodyLimit("x".repeat(125_000), "notes"), 125_000);
+  assert.throws(
+    () => assertGitHubBodyLimit("x".repeat(125_001), "notes"),
+    (error) =>
+      error.code === "INVALID_INPUT" &&
+      error.remoteState === "unchanged" &&
+      /^notes has 125001 characters; .*125000/.test(error.message),
+  );
+  // 🦊 is one code point, four UTF-8 bytes and two UTF-16 code units.
+  const fox = "🦊".repeat(62_500) + "x".repeat(62_500);
+  assert.equal(fox.length, 187_500);
+  assert.equal(assertGitHubBodyLimit(fox, "notes"), 125_000);
+  assert.throws(() => assertGitHubBodyLimit(fox + "🦊", "notes"), /125001 characters/);
+});
+
+const simpleInputs = (overrides) => ({
+  notes: "none", notesConfig: "", notesFile: "", notesExisting: "auto",
+  notesPreview: false, prerelease: false, latest: "automatic", ...overrides,
+});
+
+test("prepared file, native and empty reports record characters and the GitHub limit", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "releaseway-characters-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const body = "한글 🦊\n";
+  await writeFile(join(root, "notes.md"), body);
+  const api = { async generateReleaseNotes() { return { name: "", body }; } };
+  for (const [inputs, expected] of [
+    [simpleInputs({ notes: "file", notesFile: "notes.md" }), body],
+    [simpleInputs({ notes: "github" }), body],
+    [simpleInputs({ notes: "none" }), ""],
+  ]) {
+    const prepared = await prepareNotes({
+      inputs, repository: "releaseway/example", tag: "v1.0.0",
+      commit: "a".repeat(40), workspace: root, runnerTemp: root, api,
+    });
+    const report = JSON.parse(await readFile(prepared.reportPath, "utf8"));
+    assert.equal(report.body.characters, [...expected].length);
+    assert.equal(report.body.bytes, Buffer.byteLength(expected));
+    assert.equal(report.body.characterLimit, 125_000);
+  }
+  const custom = buildNotesReport({
+    body,
+    changes: classifyChanges(fixtureRecords(), presetPolicy("standard")),
+    policy: presetPolicy("standard"),
+    range: range(),
+  });
+  assert.equal(custom.body.characters, 5);
+  assert.equal(custom.body.characterLimit, 125_000);
+});
+
+test("oversized native and file bodies fail before any output is written", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "releaseway-oversized-notes-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const body = "x".repeat(125_001);
+  await writeFile(join(root, "notes.md"), body);
+  const api = { async generateReleaseNotes() { return { name: "", body }; } };
+  for (const [inputs, label] of [
+    [simpleInputs({ notes: "file", notesFile: "notes.md" }), "notes-file"],
+    [simpleInputs({ notes: "github" }), "GitHub-generated release notes"],
+  ]) {
+    await assert.rejects(
+      prepareNotes({
+        inputs, repository: "releaseway/example", tag: "v1.0.0",
+        commit: "a".repeat(40), workspace: root, runnerTemp: join(root, label), api,
+      }),
+      (error) =>
+        error.code === "INVALID_INPUT" &&
+        error.message.startsWith(`${label} has 125001 characters`),
+    );
+  }
+});
+
+test("observed existing bodies keep only the 1 MiB defensive limit", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "releaseway-observed-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const body = "x".repeat(GITHUB_RELEASE_BODY_MAX_CHARACTERS + 1);
+  const preserved = await observeExistingBody({
+    mode: "standard", body, runnerTemp: root, releaseId: 42, draft: false,
+  });
+  const report = JSON.parse(await readFile(preserved.reportPath, "utf8"));
+  assert.equal(report.body.characters, 125_001);
+  assert.equal("characterLimit" in report.body, false);
+  await verifyReleaseBody({
+    repository: "releaseway/example",
+    releaseId: 42,
+    expectedPath: preserved.notesPath,
+    api: { async releaseBody() { return body; } },
+  });
 });
 
 

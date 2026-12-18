@@ -3,6 +3,10 @@ import { createHash } from "node:crypto";
 import type { ClassifiedChanges } from "./model.ts";
 import type { EffectiveNotesPolicy } from "./policy.ts";
 import type { RangeResolution } from "./range.ts";
+import {
+  countCharacters,
+  GITHUB_RELEASE_BODY_MAX_CHARACTERS,
+} from "./text.ts";
 
 export interface NotesReport {
   version: 1;
@@ -31,6 +35,8 @@ export interface NotesReport {
   body: {
     sha256: string;
     bytes: number;
+    characters: number;
+    characterLimit: number;
   };
 }
 
@@ -74,6 +80,8 @@ export function buildNotesReport(options: {
     body: {
       sha256: bodyDigest(options.body),
       bytes: Buffer.byteLength(options.body, "utf8"),
+      characters: countCharacters(options.body),
+      characterLimit: GITHUB_RELEASE_BODY_MAX_CHARACTERS,
     },
   };
 }

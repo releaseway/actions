@@ -11620,6 +11620,7 @@ function appendProviderDiagnostics(changes, diagnostics) {
 
 // src/text.ts
 var MAX_NOTES_BYTES = 1024 * 1024;
+var GITHUB_RELEASE_BODY_MAX_CHARACTERS = 125e3;
 var UNSUPPORTED_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
 function assertSupportedText(value, label) {
   if (UNSUPPORTED_CONTROL.test(value)) {
@@ -11633,6 +11634,22 @@ function assertNotesSize(value, label = "release notes") {
       `${label} exceeds maximum size ${MAX_NOTES_BYTES} bytes`
     );
   }
+}
+function countCharacters(value) {
+  let characters = 0;
+  for (const _ of value) characters++;
+  return characters;
+}
+function assertGitHubBodyLimit(value, label, hint) {
+  const characters = countCharacters(value);
+  if (characters > GITHUB_RELEASE_BODY_MAX_CHARACTERS) {
+    throw new ReleaseError(
+      "INVALID_INPUT",
+      `${label} has ${characters} characters; GitHub release bodies allow at most ${GITHUB_RELEASE_BODY_MAX_CHARACTERS} characters${hint ? `. ${hint}` : ""}`,
+      "unchanged"
+    );
+  }
+  return characters;
 }
 
 // src/render.ts
@@ -11901,7 +11918,9 @@ function buildNotesReport(options) {
     diagnostics: [...options.changes.diagnostics],
     body: {
       sha256: bodyDigest(options.body),
-      bytes: Buffer.byteLength(options.body, "utf8")
+      bytes: Buffer.byteLength(options.body, "utf8"),
+      characters: countCharacters(options.body),
+      characterLimit: GITHUB_RELEASE_BODY_MAX_CHARACTERS
     }
   };
 }
@@ -11955,7 +11974,10 @@ function simpleReport(options) {
     ...options.details ?? {},
     body: {
       sha256: digestText(options.body),
-      bytes: Buffer.byteLength(options.body, "utf8")
+      bytes: Buffer.byteLength(options.body, "utf8"),
+      characters: countCharacters(options.body),
+      // Only newly prepared bodies are checked against GitHub's limit.
+      ...options.status === "prepared" ? { characterLimit: GITHUB_RELEASE_BODY_MAX_CHARACTERS } : {}
     }
   };
 }
@@ -11991,6 +12013,7 @@ async function prepareNotes(options) {
       (0, import_node_path4.resolve)(options.workspace, options.inputs.notesFile)
     );
     const body = decodeUtf8(bytes, "notes-file");
+    assertGitHubBodyLimit(body, "notes-file");
     return writePrepared(
       output,
       body,
@@ -12053,6 +12076,7 @@ async function prepareNotes(options) {
       generated.body,
       "GitHub-generated release notes"
     );
+    assertGitHubBodyLimit(body, "GitHub-generated release notes");
     return writePrepared(
       output,
       body,
@@ -12158,6 +12182,11 @@ async function prepareNotes(options) {
     });
     body = withVisibleNotices(body, visibleNotices);
     validatePreparedBody(body);
+    assertGitHubBodyLimit(
+      body,
+      "release notes",
+      "Narrow the release range"
+    );
     const report = buildNotesReport({
       body,
       changes,

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
 import {
@@ -278,4 +279,77 @@ test("committed engine bundle executes as CommonJS", () => {
   const contract = JSON.parse(output);
   assert.equal(contract.schemaVersion, 1);
   assert.equal(contract.defaults.notes, "standard");
+});
+
+function git(cwd, ...args) {
+  return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
+}
+
+async function oversizedWorkspace(t) {
+  const root = await mkdtemp(join(tmpdir(), "releaseway-oversized-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const origin = join(root, "origin.git");
+  const workspace = join(root, "work");
+  execFileSync("git", ["init", "-q", "--bare", origin]);
+  execFileSync("git", ["init", "-q", "-b", "main", workspace]);
+  for (const [key, value] of [
+    ["user.email", "fixture@example.invalid"], ["user.name", "Fixture"],
+    ["commit.gpgsign", "false"], ["tag.gpgSign", "false"], ["core.hooksPath", "/dev/null"],
+  ]) git(workspace, "config", key, value);
+  git(workspace, "remote", "add", "origin", origin);
+  // One commit whose subject alone exceeds GitHub's release body limit.
+  await writeFile(join(workspace, "notes.md"), "x".repeat(125_001));
+  git(workspace, "add", "notes.md");
+  git(workspace, "commit", "-q", "-m", `feat: ${"y".repeat(125_001)}`);
+  git(workspace, "tag", "v1.0.0");
+  git(workspace, "push", "-q", "origin", "main", "--tags");
+  return { root, workspace, commit: git(workspace, "rev-parse", "HEAD") };
+}
+
+test("oversized file and custom bodies fail before the publisher with input diagnostics", async (t) => {
+  const fixture = await oversizedWorkspace(t);
+  for (const preview of ["true", "false"]) {
+    for (const [notes, label] of [["file", "notes-file"], ["standard", "release notes"]]) {
+      const writes = [];
+      let spawned = false;
+      await assert.rejects(
+        runAction({
+          nodeVersion: "24.0.0",
+          actionPath: "/action",
+          env: baseEnv({
+            GITHUB_WORKSPACE: fixture.workspace,
+            RUNNER_TEMP: fixture.root,
+            INPUT_COMMIT: fixture.commit,
+            INPUT_NOTES: notes,
+            INPUT_NOTES_FILE: notes === "file" ? "notes.md" : "",
+            INPUT_NOTES_PREVIEW: preview,
+          }),
+          api: new FakeApi(null),
+          provenanceCheck() {},
+          appendOutput(_path, data) {
+            writes.push(data);
+          },
+          spawnPublisher() {
+            spawned = true;
+            return { status: 0 };
+          },
+        }),
+        (error) => {
+          assert.equal(error.code, "INVALID_INPUT");
+          assert.ok(error.message.startsWith(`${label} has `), error.message);
+          assert.match(error.message, /has \d+ characters/);
+          assert.match(error.message, /125000/);
+          return true;
+        },
+      );
+      assert.equal(spawned, false);
+      const diagnosticsPath = writes.join("").match(/diagnostics-path=(.*)\n/)[1];
+      const diagnostic = JSON.parse(await readFile(diagnosticsPath, "utf8"));
+      assert.deepEqual(diagnostic.error, {
+        code: "INVALID_INPUT",
+        recovery: "fix-input",
+        remoteState: "unchanged",
+      });
+    }
+  }
 });

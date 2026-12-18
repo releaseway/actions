@@ -295,7 +295,24 @@ with:
 ```
 
 The file must contain valid UTF-8. Its byte-level newline choice is preserved.
-`notes-file` with any other mode is rejected.
+`notes-file` with any other mode is rejected. The file may contain at most
+125,000 characters ([Bounded execution](#bounded-execution)).
+
+When a workflow composes the final file itself, for example by adding a package
+table to generated notes, check the composed file in the same job before
+anything is published. Preview mode runs the same file checks without creating
+a Release:
+
+```yaml
+- name: Check the composed release notes
+  uses: releaseway/actions@<actions-sha>
+  with:
+    tag: v1.5.0
+    commit: <full-40-character-sha>
+    notes: file
+    notes-file: dist/release-notes.md
+    notes-preview: "true"
+```
 
 ## Permissions
 
@@ -363,8 +380,11 @@ A prerelease cannot use `latest: "true"`.
 The report records its preparation status, the effective policy, configuration
 path/digest plus caller checkout revision when a config is used, selected range,
 included/excluded identities, diagnostics, metadata-mutability flags, and final body
-SHA-256/byte length for custom generation. `notes-state` remains the authoritative
-lifecycle outcome after publication verification.
+SHA-256/byte length for custom generation. Every report's `body` also records
+`characters`, the Unicode code point count. Prepared bodies add
+`characterLimit: 125000`; preserved bodies omit it because the limit does not
+apply to them. `notes-state` remains the authoritative lifecycle outcome after
+publication verification.
 
 ## Release lifecycle guarantees
 
@@ -410,10 +430,16 @@ The current implementation deliberately bounds external evidence work:
 - each notes-engine Git subprocess has a 30-second timeout;
 - each notes-engine GitHub CLI/API subprocess has a 30-second timeout;
 - each notes-engine GitHub CLI subprocess has an 8 MiB output limit, allowing
-  JSON escaping around a supported 1 MiB note body;
+  JSON escaping around the 1 MiB defensive limit for observed note bodies;
 - GitHub list/association reads use at most 20 pages of 100 records each;
 - one custom release range may contain at most 10,000 commits;
-- a prepared release-note body may contain at most 1 MiB of UTF-8 text;
+- a prepared release-note body (custom generation, `notes: github` or
+  `notes: file`) may contain at most 125,000 characters, GitHub's release body
+  limit. Characters are Unicode code points, so an emoji counts once. An
+  oversized body fails in preview and publish before any Release, tag or asset
+  changes, with operation diagnostics `INVALID_INPUT`/`fix-input`;
+- an existing Release body that is preserved or verified keeps only a 1 MiB
+  defensive limit of UTF-8 text, because GitHub already accepted it;
 - `notes-config` is limited to 256 KiB and parsed depth 16.
 - First-parent selection reads bounded pages, independently of total repository history. Selected commit metadata is read in batches of 16 and reused after deterministic ordering. Each Git evidence subprocess has an explicit 8 MiB output limit; pathological records fail with a limit error. The selected graph allows up to 4,096 parents per commit and 1,000,000 parent edges in total, separately from the 10,000 selected-commit limit.
 

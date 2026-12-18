@@ -31,8 +31,11 @@ import { renderReleaseNotes } from "./render.ts";
 import { buildNotesReport, bodyDigest } from "./report.ts";
 import { resolveRange } from "./range.ts";
 import {
+  assertGitHubBodyLimit,
   assertNotesSize,
   assertSupportedText,
+  countCharacters,
+  GITHUB_RELEASE_BODY_MAX_CHARACTERS,
 } from "./text.ts";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
@@ -116,7 +119,7 @@ async function writePrepared(
 function simpleReport(options: {
   mode: string;
   body: string;
-  status: string;
+  status: "prepared" | "preserved";
   details?: Record<string, unknown>;
 }): Record<string, unknown> {
   return {
@@ -127,6 +130,11 @@ function simpleReport(options: {
     body: {
       sha256: digestText(options.body),
       bytes: Buffer.byteLength(options.body, "utf8"),
+      characters: countCharacters(options.body),
+      // Only newly prepared bodies are checked against GitHub's limit.
+      ...(options.status === "prepared"
+        ? { characterLimit: GITHUB_RELEASE_BODY_MAX_CHARACTERS }
+        : {}),
     },
   };
 }
@@ -173,6 +181,7 @@ export async function prepareNotes(
       resolve(options.workspace, options.inputs.notesFile),
     );
     const body = decodeUtf8(bytes, "notes-file");
+    assertGitHubBodyLimit(body, "notes-file");
     return writePrepared(
       output,
       body,
@@ -240,6 +249,7 @@ export async function prepareNotes(
       generated.body,
       "GitHub-generated release notes",
     );
+    assertGitHubBodyLimit(body, "GitHub-generated release notes");
     return writePrepared(
       output,
       body,
@@ -361,6 +371,11 @@ export async function prepareNotes(
     });
     body = withVisibleNotices(body, visibleNotices);
     validatePreparedBody(body);
+    assertGitHubBodyLimit(
+      body,
+      "release notes",
+      "Narrow the release range",
+    );
     const report = buildNotesReport({
       body,
       changes,
