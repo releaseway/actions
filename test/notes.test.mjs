@@ -675,6 +675,22 @@ test("a body of only breaking changes over the budget is kept in full without a 
   assert.match(prepared.body, /zzzz/);
 });
 
+test("a summary that would not be shorter than the full body is not applied", async (t) => {
+  // One ordinary entry: its count line, the notice and the footer outweigh it.
+  const small = await releaseFixture(t, [`feat!: ${"z".repeat(40_000)}`, "fix: a"]);
+  const prepared = await small.prepare("default", {});
+  const report = JSON.parse(await readFile(prepared.reportPath, "utf8"));
+  assert.equal(report.overflow.applied, false);
+  assert.doesNotMatch(prepared.body, /Some sections list only/);
+  assert.match(prepared.body, /fix: a|\ba\b/);
+  // Fits GitHub in full, so the default must not fail where overflow: error passes.
+  const near = await releaseFixture(t, [`feat!: ${"z".repeat(124_000)}`, "fix: a"]);
+  const kept = await near.prepare("default", {});
+  const nearReport = JSON.parse(await readFile(kept.reportPath, "utf8"));
+  assert.equal(nearReport.overflow.applied, false);
+  assert.ok(nearReport.body.characters <= 125_000);
+});
+
 test("summarize still fails when breaking changes alone exceed the limit", async (t) => {
   const fixture = await releaseFixture(t, [`feat!: ${"z".repeat(125_001)}`]);
   await assert.rejects(fixture.prepare("breaking", { overflow: "summarize" }), (error) =>

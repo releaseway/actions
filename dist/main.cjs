@@ -12244,15 +12244,19 @@ async function prepareNotes(options) {
         policy,
         renderContext
       );
-      if (candidate.summarizedSections.length > 0 || fullCharacters > GITHUB_RELEASE_BODY_MAX_CHARACTERS) {
-        summarized = candidate;
-      }
-    }
-    if (summarized) {
-      body = withVisibleNotices(summarized.body, [
+      const candidateBody = withVisibleNotices(candidate.body, [
         ...visibleNotices,
         summarizedNotice(policy.render.maxCharacters)
       ]);
+      if (countCharacters(candidateBody) < fullCharacters || fullCharacters > GITHUB_RELEASE_BODY_MAX_CHARACTERS) {
+        summarized = {
+          body: candidateBody,
+          summarizedSections: candidate.summarizedSections
+        };
+      }
+    }
+    if (summarized) {
+      body = summarized.body;
       validatePreparedBody(
         body,
         "summarized release notes",
