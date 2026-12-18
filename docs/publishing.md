@@ -144,6 +144,7 @@ notes:
     authors: false
     comparison: true
     overflow: summarize
+    maxCharacters: 30000
 ```
 
 Arrays replace preset arrays; they are not concatenated. Unknown keys, duplicate
@@ -163,6 +164,7 @@ The configurable axes are:
 - `render.layout`: `standard`, `compact`, `conventional`, `changelog`, `detailed`, or `scoped`
 - `render.authors` and `render.comparison`
 - `render.overflow`: `summarize` (default) or `error`
+- `render.maxCharacters`: reading budget for generated notes, an integer from 1 to 125000 (default 30000)
 - `unmatched`: `error` or `omit`, only for `source: pull-requests`
 
 Commit-only sources cannot request label classification, label filtering, or bot
@@ -186,7 +188,8 @@ Releaseway local template.
 GitHub accepts at most 125,000 characters in a release body
 ([Bounded execution](#bounded-execution)), and release notes much shorter than
 that are already too long to read. Generated notes therefore have a reading
-budget of 30,000 characters.
+budget, `render.maxCharacters`, which defaults to 30,000 characters. It can be
+set from 1 to 125,000.
 
 With the default `render.overflow: summarize`, generated notes over the budget
 are shortened; a body within the budget is unchanged. With
@@ -202,7 +205,7 @@ A summarized body:
   as `- 12 changes not listed`. In the `scoped` layout, each scope heading gets
   one such line;
 - starts with a notice that sections were shortened because the notes exceed
-  the 30,000-character budget;
+  the `render.maxCharacters` budget;
 - ends with the comparison link even when `render.comparison` is false.
 
 If the summarized body is still over GitHub's 125,000-character limit, for

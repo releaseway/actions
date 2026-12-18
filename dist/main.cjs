@@ -10450,6 +10450,33 @@ var import_promises = require("node:fs/promises");
 var import_node_path2 = require("node:path");
 var import_yaml = __toESM(require_dist(), 1);
 
+// src/text.ts
+var MAX_NOTES_BYTES = 1024 * 1024;
+var GITHUB_RELEASE_BODY_MAX_CHARACTERS = 125e3;
+var DEFAULT_RELEASE_NOTES_MAX_CHARACTERS = 3e4;
+var UNSUPPORTED_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
+function assertSupportedText(value, label) {
+  if (UNSUPPORTED_CONTROL.test(value)) {
+    throw new Error(`${label} contains unsupported control characters`);
+  }
+}
+function countCharacters(value) {
+  let characters = 0;
+  for (const _ of value) characters++;
+  return characters;
+}
+function assertGitHubBodyLimit(value, label, hint) {
+  const characters = countCharacters(value);
+  if (characters > GITHUB_RELEASE_BODY_MAX_CHARACTERS) {
+    throw new ReleaseError(
+      "INVALID_INPUT",
+      `${label} has ${characters} characters; GitHub release bodies allow at most ${GITHUB_RELEASE_BODY_MAX_CHARACTERS} characters${hint ? `. ${hint}` : ""}`,
+      "unchanged"
+    );
+  }
+  return characters;
+}
+
 // src/policy.ts
 var STANDARD_CATEGORIES = [
   { id: "security", title: "Security", types: ["security"], labels: ["security"] },
@@ -10502,7 +10529,8 @@ function basePolicy(preset, layout) {
       layout,
       authors: layout === "detailed",
       comparison: true,
-      overflow: "summarize"
+      overflow: "summarize",
+      maxCharacters: DEFAULT_RELEASE_NOTES_MAX_CHARACTERS
     },
     unmatched: "error"
   };
@@ -10926,7 +10954,11 @@ function applyFilter(policy, value) {
 function applyRender(policy, value) {
   const path = "config.notes.render";
   const render = object2(value, path);
-  assertKeys(render, ["layout", "authors", "comparison", "overflow"], path);
+  assertKeys(
+    render,
+    ["layout", "authors", "comparison", "overflow", "maxCharacters"],
+    path
+  );
   if (render.layout !== void 0) {
     policy.render.layout = enumValue(
       render.layout,
@@ -10959,6 +10991,15 @@ function applyRender(policy, value) {
       path + ".overflow",
       ["error", "summarize"]
     );
+  }
+  if (render.maxCharacters !== void 0) {
+    const max = render.maxCharacters;
+    if (typeof max !== "number" || !Number.isInteger(max) || max < 1 || max > GITHUB_RELEASE_BODY_MAX_CHARACTERS) {
+      throw new Error(
+        `${path}.maxCharacters must be an integer from 1 to ${GITHUB_RELEASE_BODY_MAX_CHARACTERS}`
+      );
+    }
+    policy.render.maxCharacters = max;
   }
 }
 function resolveGitHubConfig(notes) {
@@ -11626,33 +11667,6 @@ function appendProviderDiagnostics(changes, diagnostics) {
   };
 }
 
-// src/text.ts
-var MAX_NOTES_BYTES = 1024 * 1024;
-var GITHUB_RELEASE_BODY_MAX_CHARACTERS = 125e3;
-var RELEASE_NOTES_READING_BUDGET_CHARACTERS = 3e4;
-var UNSUPPORTED_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
-function assertSupportedText(value, label) {
-  if (UNSUPPORTED_CONTROL.test(value)) {
-    throw new Error(`${label} contains unsupported control characters`);
-  }
-}
-function countCharacters(value) {
-  let characters = 0;
-  for (const _ of value) characters++;
-  return characters;
-}
-function assertGitHubBodyLimit(value, label, hint) {
-  const characters = countCharacters(value);
-  if (characters > GITHUB_RELEASE_BODY_MAX_CHARACTERS) {
-    throw new ReleaseError(
-      "INVALID_INPUT",
-      `${label} has ${characters} characters; GitHub release bodies allow at most ${GITHUB_RELEASE_BODY_MAX_CHARACTERS} characters${hint ? `. ${hint}` : ""}`,
-      "unchanged"
-    );
-  }
-  return characters;
-}
-
 // src/render.ts
 function repositoryUrl(repository) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
@@ -11958,7 +11972,7 @@ function buildNotesReport(options) {
 
 // src/prepare.ts
 var utf8 = new TextDecoder("utf-8", { fatal: true });
-var SUMMARIZED_NOTICE = `Some sections list only how many changes they contain because the full release notes exceed ${RELEASE_NOTES_READING_BUDGET_CHARACTERS} characters. Breaking changes are listed in full.`;
+var summarizedNotice = (maxCharacters) => `Some sections list only how many changes they contain because the full release notes exceed ${maxCharacters} characters. Breaking changes are listed in full.`;
 function withVisibleNotices(body, notices) {
   if (notices.length === 0) return body;
   const noticeBlock = notices.map((notice) => `> **Note:** ${notice}`).join("\n");
@@ -12223,7 +12237,7 @@ async function prepareNotes(options) {
       summarizedSections: []
     };
     const fullCharacters = countCharacters(body);
-    if (fullCharacters > RELEASE_NOTES_READING_BUDGET_CHARACTERS && policy.render.overflow === "summarize") {
+    if (fullCharacters > policy.render.maxCharacters && policy.render.overflow === "summarize") {
       const summarized = renderSummarizedReleaseNotes(
         changes,
         policy,
@@ -12231,7 +12245,7 @@ async function prepareNotes(options) {
       );
       body = withVisibleNotices(summarized.body, [
         ...visibleNotices,
-        SUMMARIZED_NOTICE
+        summarizedNotice(policy.render.maxCharacters)
       ]);
       validatePreparedBody(
         body,

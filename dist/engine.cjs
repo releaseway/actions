@@ -10755,6 +10755,25 @@ var import_promises = require("node:fs/promises");
 
 // src/config.ts
 var import_yaml3 = __toESM(require_dist(), 1);
+
+// src/text.ts
+var MAX_NOTES_BYTES = 1024 * 1024;
+var UNSUPPORTED_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
+function assertSupportedText(value, label) {
+  if (UNSUPPORTED_CONTROL.test(value)) {
+    throw new Error(`${label} contains unsupported control characters`);
+  }
+}
+function assertNotesSize(value, label = "release notes") {
+  const bytes = Buffer.byteLength(value, "utf8");
+  if (bytes > MAX_NOTES_BYTES) {
+    throw new Error(
+      `${label} exceeds maximum size ${MAX_NOTES_BYTES} bytes`
+    );
+  }
+}
+
+// src/config.ts
 var MAX_CONFIG_BYTES = 256 * 1024;
 
 // src/github.ts
@@ -11019,24 +11038,6 @@ var GhCliApi = class {
   }
 };
 
-// src/text.ts
-var MAX_NOTES_BYTES = 1024 * 1024;
-var RELEASE_NOTES_READING_BUDGET_CHARACTERS = 3e4;
-var UNSUPPORTED_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
-function assertSupportedText(value, label) {
-  if (UNSUPPORTED_CONTROL.test(value)) {
-    throw new Error(`${label} contains unsupported control characters`);
-  }
-}
-function assertNotesSize(value, label = "release notes") {
-  const bytes = Buffer.byteLength(value, "utf8");
-  if (bytes > MAX_NOTES_BYTES) {
-    throw new Error(
-      `${label} exceeds maximum size ${MAX_NOTES_BYTES} bytes`
-    );
-  }
-}
-
 // src/report.ts
 var import_node_crypto3 = require("node:crypto");
 function bodyDigest(body) {
@@ -11045,7 +11046,6 @@ function bodyDigest(body) {
 
 // src/prepare.ts
 var utf8 = new TextDecoder("utf-8", { fatal: true });
-var SUMMARIZED_NOTICE = `Some sections list only how many changes they contain because the full release notes exceed ${RELEASE_NOTES_READING_BUDGET_CHARACTERS} characters. Breaking changes are listed in full.`;
 function decodeUtf8(bytes, label) {
   let text2;
   try {

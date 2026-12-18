@@ -571,6 +571,36 @@ test("bodies between the 30,000-character reading budget and GitHub's limit are 
   assert.doesNotMatch(byDefault.body, /aaaa|bbbb|cccc/);
 });
 
+test("render.maxCharacters defaults to 30000 and accepts integers from 1 to 125000 only", () => {
+  const parse = (value) =>
+    resolveConfig("standard", parseConfigText(`version: 1\nnotes:\n  render:\n    maxCharacters: ${value}\n`, ".yml")).policy.render.maxCharacters;
+  assert.equal(resolveConfig("standard", null).policy.render.maxCharacters, 30_000);
+  for (const value of [1, 50_000, 125_000]) assert.equal(parse(value), value);
+  for (const value of ["0", "-1", "1.5", "125001", '"30000"', "true", "null"]) {
+    assert.throws(() => parse(value), /config\.notes\.render\.maxCharacters must be an integer from 1 to 125000/, value);
+  }
+});
+
+test("render.maxCharacters moves the summarization threshold and the notice follows it", async (t) => {
+  // About 45,000 characters.
+  const fixture = await releaseFixture(t, [
+    `feat(cli): ${"a".repeat(15_000)}`,
+    `feat(ui): ${"b".repeat(15_000)}`,
+    `fix(core): ${"c".repeat(15_000)}`,
+  ]);
+  const wide = await fixture.prepare("wide", { maxCharacters: 60_000 });
+  assert.equal(JSON.parse(await readFile(wide.reportPath, "utf8")).overflow.applied, false);
+  assert.match(wide.body, /aaaa/);
+  const narrow = await fixture.prepare("narrow", { maxCharacters: 10_000 });
+  const report = JSON.parse(await readFile(narrow.reportPath, "utf8"));
+  assert.equal(report.overflow.applied, true);
+  assert.equal(report.effectivePolicy.render.maxCharacters, 10_000);
+  assert.match(narrow.body, /exceed 10000 characters\./);
+  // overflow: error never summarizes, whatever the budget.
+  const error = await fixture.prepare("error", { overflow: "error", maxCharacters: 10_000 });
+  assert.equal(JSON.parse(await readFile(error.reportPath, "utf8")).overflow.applied, false);
+});
+
 test("the reading budget boundary is exactly 30,000 characters", async (t) => {
   const subject = async (length) => `feat(cli): ${"a".repeat(length)}`;
   const probe = await releaseFixture(t, [await subject(1000)]);

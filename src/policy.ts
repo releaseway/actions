@@ -5,6 +5,7 @@ import type {
   RangeStrategy,
 } from "./range.ts";
 import type { NotesMode } from "./contract.ts";
+import { DEFAULT_RELEASE_NOTES_MAX_CHARACTERS } from "./text.ts";
 
 export type ChangeSource = "commits" | "pull-requests" | "hybrid";
 export type Classifier = "conventional" | "labels";
@@ -48,6 +49,7 @@ export interface RenderPolicy {
   authors: boolean;
   comparison: boolean;
   overflow: OverflowPolicy;
+  maxCharacters: number;
 }
 
 export interface EffectiveNotesPolicy {
@@ -133,6 +135,7 @@ function basePolicy(preset: NotesMode, layout: RenderLayout): EffectiveNotesPoli
       authors: layout === "detailed",
       comparison: true,
       overflow: "summarize",
+      maxCharacters: DEFAULT_RELEASE_NOTES_MAX_CHARACTERS,
     },
     unmatched: "error",
   };

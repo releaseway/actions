@@ -43,12 +43,12 @@ import {
   assertSupportedText,
   countCharacters,
   GITHUB_RELEASE_BODY_MAX_CHARACTERS,
-  RELEASE_NOTES_READING_BUDGET_CHARACTERS,
 } from "./text.ts";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
-const SUMMARIZED_NOTICE = `Some sections list only how many changes they contain because the full release notes exceed ${RELEASE_NOTES_READING_BUDGET_CHARACTERS} characters. Breaking changes are listed in full.`;
+const summarizedNotice = (maxCharacters: number): string =>
+  `Some sections list only how many changes they contain because the full release notes exceed ${maxCharacters} characters. Breaking changes are listed in full.`;
 
 export interface PreparedNotes {
   body: string;
@@ -395,7 +395,7 @@ export async function prepareNotes(
     };
     const fullCharacters = countCharacters(body);
     if (
-      fullCharacters > RELEASE_NOTES_READING_BUDGET_CHARACTERS &&
+      fullCharacters > policy.render.maxCharacters &&
       policy.render.overflow === "summarize"
     ) {
       const summarized = renderSummarizedReleaseNotes(
@@ -405,7 +405,7 @@ export async function prepareNotes(
       );
       body = withVisibleNotices(summarized.body, [
         ...visibleNotices,
-        SUMMARIZED_NOTICE,
+        summarizedNotice(policy.render.maxCharacters),
       ]);
       validatePreparedBody(
         body,

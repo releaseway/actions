@@ -4,6 +4,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { parseDocument } from "yaml";
 
 import type { NotesMode } from "./contract.ts";
+import { GITHUB_RELEASE_BODY_MAX_CHARACTERS } from "./text.ts";
 import {
   clonePolicy,
   type CategoryRule,
@@ -482,7 +483,11 @@ function applyRender(
 ): void {
   const path = "config.notes.render";
   const render = object(value, path);
-  assertKeys(render, ["layout", "authors", "comparison", "overflow"], path);
+  assertKeys(
+    render,
+    ["layout", "authors", "comparison", "overflow", "maxCharacters"],
+    path,
+  );
   if (render.layout !== undefined) {
     policy.render.layout = enumValue(
       render.layout,
@@ -515,6 +520,20 @@ function applyRender(
       path + ".overflow",
       ["error", "summarize"] as const,
     );
+  }
+  if (render.maxCharacters !== undefined) {
+    const max = render.maxCharacters;
+    if (
+      typeof max !== "number" ||
+      !Number.isInteger(max) ||
+      max < 1 ||
+      max > GITHUB_RELEASE_BODY_MAX_CHARACTERS
+    ) {
+      throw new Error(
+        `${path}.maxCharacters must be an integer from 1 to ${GITHUB_RELEASE_BODY_MAX_CHARACTERS}`,
+      );
+    }
+    policy.render.maxCharacters = max;
   }
 }
 
