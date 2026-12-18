@@ -93,17 +93,31 @@ function breakingSection(
   return lines;
 }
 
+// Collects the titles of sections whose entries were replaced by a count.
+// `null` renders every entry.
+type Summary = string[] | null;
+
+function countLine(count: number): string {
+  return `- ${count} ${count === 1 ? "change" : "changes"} not listed`;
+}
+
 function appendSection(
   output: string[],
   title: string,
   records: readonly ChangeRecord[],
   context: RenderContext,
   policy: EffectiveNotesPolicy,
+  summary: Summary,
   detailed = false,
 ): void {
   if (records.length === 0) return;
   if (output.length > 0 && output.at(-1) !== "") output.push("");
   output.push(`## ${escapeMarkdown(title)}`, "");
+  if (summary) {
+    summary.push(title);
+    output.push(countLine(records.length));
+    return;
+  }
   for (const record of records) {
     output.push(
       ...(detailed
@@ -117,6 +131,7 @@ function standardLayout(
   records: readonly ChangeRecord[],
   context: RenderContext,
   policy: EffectiveNotesPolicy,
+  summary: Summary,
   detailed: boolean,
 ): string[] {
   const output = breakingSection(records, context, policy);
@@ -135,6 +150,7 @@ function standardLayout(
       ordinary.filter((record) => record.category === category.id),
       context,
       policy,
+      summary,
       detailed,
     );
   }
@@ -145,6 +161,7 @@ function compactLayout(
   records: readonly ChangeRecord[],
   context: RenderContext,
   policy: EffectiveNotesPolicy,
+  summary: Summary,
 ): string[] {
   const output = breakingSection(records, context, policy);
   appendSection(
@@ -153,6 +170,7 @@ function compactLayout(
     records.filter((record) => !record.breaking),
     context,
     policy,
+    summary,
   );
   return output;
 }
@@ -161,6 +179,7 @@ function conventionalLayout(
   records: readonly ChangeRecord[],
   context: RenderContext,
   policy: EffectiveNotesPolicy,
+  summary: Summary,
 ): string[] {
   const output = breakingSection(records, context, policy);
   const ordinary = records.filter((record) => !record.breaking);
@@ -174,6 +193,7 @@ function conventionalLayout(
       ordinary.filter((record) => (record.type ?? "other") === type),
       context,
       policy,
+      summary,
     );
   }
   return output;
@@ -202,6 +222,7 @@ function changelogLayout(
   records: readonly ChangeRecord[],
   context: RenderContext,
   policy: EffectiveNotesPolicy,
+  summary: Summary,
 ): string[] {
   const output = breakingSection(records, context, policy);
   const ordinary = records.filter((record) => !record.breaking);
@@ -220,6 +241,7 @@ function changelogLayout(
       ordinary.filter((record) => changelogHeading(record) === title),
       context,
       policy,
+      summary,
     );
   }
   return output;
@@ -229,6 +251,7 @@ function scopedLayout(
   records: readonly ChangeRecord[],
   context: RenderContext,
   policy: EffectiveNotesPolicy,
+  summary: Summary,
 ): string[] {
   const output = breakingSection(records, context, policy);
   const ordinary = records.filter((record) => !record.breaking);
@@ -243,6 +266,11 @@ function scopedLayout(
     if (scoped.length === 0) continue;
     if (output.length > 0 && output.at(-1) !== "") output.push("");
     output.push(`## ${escapeMarkdown(scope)}`, "");
+    if (summary) {
+      summary.push(scope);
+      output.push(countLine(scoped.length));
+      continue;
+    }
 
     const categoryIds = [
       ...policy.classify.categories.map((category) => category.id),
@@ -286,28 +314,49 @@ export function renderReleaseNotes(
   policy: EffectiveNotesPolicy,
   context: RenderContext,
 ): string {
+  return renderBody(changes, policy, context, null);
+}
+
+// Keeps Breaking Changes in full, replaces every other section's entries
+// with a count line and always links the full comparison.
+export function renderSummarizedReleaseNotes(
+  changes: ClassifiedChanges,
+  policy: EffectiveNotesPolicy,
+  context: RenderContext,
+): { body: string; summarizedSections: string[] } {
+  const summarizedSections: string[] = [];
+  const body = renderBody(changes, policy, context, summarizedSections);
+  return { body, summarizedSections };
+}
+
+function renderBody(
+  changes: ClassifiedChanges,
+  policy: EffectiveNotesPolicy,
+  context: RenderContext,
+  summary: Summary,
+): string {
   if (context.intentionallyEmpty) return "";
   const records = changes.included;
   let lines: string[];
 
   switch (policy.render.layout) {
     case "standard":
-      lines = standardLayout(records, context, policy, false);
+      lines = standardLayout(records, context, policy, summary, false);
       break;
     case "compact":
-      lines = compactLayout(records, context, policy);
+      lines = compactLayout(records, context, policy, summary);
       break;
     case "conventional":
-      lines = conventionalLayout(records, context, policy);
+      lines = conventionalLayout(records, context, policy, summary);
       break;
     case "changelog":
-      lines = changelogLayout(records, context, policy);
+      lines = changelogLayout(records, context, policy, summary);
       break;
     case "detailed":
-      lines = standardLayout(records, context, policy, true);
+      lines = standardLayout(records, context, policy, summary, true);
       break;
     case "scoped":
-      lines = scopedLayout(records, context, policy);
+      lines = scopedLayout(records, context, policy, summary);
       break;
   }
 
@@ -315,7 +364,7 @@ export function renderReleaseNotes(
     lines = ["No matching changes were found."];
   }
 
-  if (policy.render.comparison) {
+  if (policy.render.comparison || summary) {
     const footer = comparisonFooter(context);
     if (footer) {
       if (lines.length > 0) lines.push("");

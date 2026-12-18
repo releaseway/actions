@@ -10501,7 +10501,8 @@ function basePolicy(preset, layout) {
     render: {
       layout,
       authors: layout === "detailed",
-      comparison: true
+      comparison: true,
+      overflow: "error"
     },
     unmatched: "error"
   };
@@ -10925,7 +10926,7 @@ function applyFilter(policy, value) {
 function applyRender(policy, value) {
   const path = "config.notes.render";
   const render = object2(value, path);
-  assertKeys(render, ["layout", "authors", "comparison"], path);
+  assertKeys(render, ["layout", "authors", "comparison", "overflow"], path);
   if (render.layout !== void 0) {
     policy.render.layout = enumValue(
       render.layout,
@@ -10950,6 +10951,13 @@ function applyRender(policy, value) {
     policy.render.comparison = booleanValue(
       render.comparison,
       path + ".comparison"
+    );
+  }
+  if (render.overflow !== void 0) {
+    policy.render.overflow = enumValue(
+      render.overflow,
+      path + ".overflow",
+      ["error", "summarize"]
     );
   }
 }
@@ -11705,17 +11713,25 @@ function breakingSection(records, context, policy) {
   }
   return lines;
 }
-function appendSection(output, title, records, context, policy, detailed = false) {
+function countLine(count) {
+  return `- ${count} ${count === 1 ? "change" : "changes"} not listed`;
+}
+function appendSection(output, title, records, context, policy, summary, detailed = false) {
   if (records.length === 0) return;
   if (output.length > 0 && output.at(-1) !== "") output.push("");
   output.push(`## ${escapeMarkdown(title)}`, "");
+  if (summary) {
+    summary.push(title);
+    output.push(countLine(records.length));
+    return;
+  }
   for (const record of records) {
     output.push(
       ...detailed ? detailedLines(record, context, policy) : [recordLine(record, context, policy)]
     );
   }
 }
-function standardLayout(records, context, policy, detailed) {
+function standardLayout(records, context, policy, summary, detailed) {
   const output = breakingSection(records, context, policy);
   const ordinary = records.filter((record) => !record.breaking);
   const categories = [
@@ -11732,23 +11748,25 @@ function standardLayout(records, context, policy, detailed) {
       ordinary.filter((record) => record.category === category.id),
       context,
       policy,
+      summary,
       detailed
     );
   }
   return output;
 }
-function compactLayout(records, context, policy) {
+function compactLayout(records, context, policy, summary) {
   const output = breakingSection(records, context, policy);
   appendSection(
     output,
     "Changes",
     records.filter((record) => !record.breaking),
     context,
-    policy
+    policy,
+    summary
   );
   return output;
 }
-function conventionalLayout(records, context, policy) {
+function conventionalLayout(records, context, policy, summary) {
   const output = breakingSection(records, context, policy);
   const ordinary = records.filter((record) => !record.breaking);
   const types = [
@@ -11760,7 +11778,8 @@ function conventionalLayout(records, context, policy) {
       type === "other" ? "Other Changes" : type,
       ordinary.filter((record) => (record.type ?? "other") === type),
       context,
-      policy
+      policy,
+      summary
     );
   }
   return output;
@@ -11783,7 +11802,7 @@ function changelogHeading(record) {
       return "Other Changes";
   }
 }
-function changelogLayout(records, context, policy) {
+function changelogLayout(records, context, policy, summary) {
   const output = breakingSection(records, context, policy);
   const ordinary = records.filter((record) => !record.breaking);
   for (const title of [
@@ -11800,12 +11819,13 @@ function changelogLayout(records, context, policy) {
       title,
       ordinary.filter((record) => changelogHeading(record) === title),
       context,
-      policy
+      policy,
+      summary
     );
   }
   return output;
 }
-function scopedLayout(records, context, policy) {
+function scopedLayout(records, context, policy, summary) {
   const output = breakingSection(records, context, policy);
   const ordinary = records.filter((record) => !record.breaking);
   const scopes = [
@@ -11818,6 +11838,11 @@ function scopedLayout(records, context, policy) {
     if (scoped.length === 0) continue;
     if (output.length > 0 && output.at(-1) !== "") output.push("");
     output.push(`## ${escapeMarkdown(scope)}`, "");
+    if (summary) {
+      summary.push(scope);
+      output.push(countLine(scoped.length));
+      continue;
+    }
     const categoryIds = [
       ...policy.classify.categories.map((category) => category.id),
       "other"
@@ -11849,33 +11874,41 @@ function comparisonFooter(context) {
   return null;
 }
 function renderReleaseNotes(changes, policy, context) {
+  return renderBody(changes, policy, context, null);
+}
+function renderSummarizedReleaseNotes(changes, policy, context) {
+  const summarizedSections = [];
+  const body = renderBody(changes, policy, context, summarizedSections);
+  return { body, summarizedSections };
+}
+function renderBody(changes, policy, context, summary) {
   if (context.intentionallyEmpty) return "";
   const records = changes.included;
   let lines;
   switch (policy.render.layout) {
     case "standard":
-      lines = standardLayout(records, context, policy, false);
+      lines = standardLayout(records, context, policy, summary, false);
       break;
     case "compact":
-      lines = compactLayout(records, context, policy);
+      lines = compactLayout(records, context, policy, summary);
       break;
     case "conventional":
-      lines = conventionalLayout(records, context, policy);
+      lines = conventionalLayout(records, context, policy, summary);
       break;
     case "changelog":
-      lines = changelogLayout(records, context, policy);
+      lines = changelogLayout(records, context, policy, summary);
       break;
     case "detailed":
-      lines = standardLayout(records, context, policy, true);
+      lines = standardLayout(records, context, policy, summary, true);
       break;
     case "scoped":
-      lines = scopedLayout(records, context, policy);
+      lines = scopedLayout(records, context, policy, summary);
       break;
   }
   if (records.length === 0) {
     lines = ["No matching changes were found."];
   }
-  if (policy.render.comparison) {
+  if (policy.render.comparison || summary) {
     const footer = comparisonFooter(context);
     if (footer) {
       if (lines.length > 0) lines.push("");
@@ -11921,12 +11954,18 @@ function buildNotesReport(options) {
       bytes: Buffer.byteLength(options.body, "utf8"),
       characters: countCharacters(options.body),
       characterLimit: GITHUB_RELEASE_BODY_MAX_CHARACTERS
+    },
+    overflow: options.overflow ?? {
+      applied: false,
+      fullCharacters: null,
+      summarizedSections: []
     }
   };
 }
 
 // src/prepare.ts
 var utf8 = new TextDecoder("utf-8", { fatal: true });
+var SUMMARIZED_NOTICE = `Some sections list only how many changes they contain because the full release notes exceed GitHub's limit of ${GITHUB_RELEASE_BODY_MAX_CHARACTERS} characters. Breaking changes are listed in full.`;
 function withVisibleNotices(body, notices) {
   if (notices.length === 0) return body;
   const noticeBlock = notices.map((notice) => `> **Note:** ${notice}`).join("\n");
@@ -12171,7 +12210,7 @@ async function prepareNotes(options) {
       changes,
       providerDiagnostics
     );
-    let body = renderReleaseNotes(changes, policy, {
+    const renderContext = {
       repository: options.repository,
       targetTag: range.targetTag,
       targetSha: range.targetSha,
@@ -12179,19 +12218,52 @@ async function prepareNotes(options) {
       baseSha: range.baseSha,
       firstRelease: range.firstRelease,
       intentionallyEmpty: range.empty && range.firstRelease
-    });
-    body = withVisibleNotices(body, visibleNotices);
-    validatePreparedBody(body);
-    assertGitHubBodyLimit(
-      body,
-      "release notes",
-      "Narrow the release range"
+    };
+    let body = withVisibleNotices(
+      renderReleaseNotes(changes, policy, renderContext),
+      visibleNotices
     );
+    validatePreparedBody(body);
+    let overflow = {
+      applied: false,
+      fullCharacters: null,
+      summarizedSections: []
+    };
+    const fullCharacters = countCharacters(body);
+    if (fullCharacters > GITHUB_RELEASE_BODY_MAX_CHARACTERS && policy.render.overflow === "summarize") {
+      const summarized = renderSummarizedReleaseNotes(
+        changes,
+        policy,
+        renderContext
+      );
+      body = withVisibleNotices(summarized.body, [
+        ...visibleNotices,
+        SUMMARIZED_NOTICE
+      ]);
+      validatePreparedBody(body);
+      overflow = {
+        applied: true,
+        fullCharacters,
+        summarizedSections: summarized.summarizedSections
+      };
+      assertGitHubBodyLimit(
+        body,
+        "summarized release notes",
+        `The full release notes had ${fullCharacters} characters. Narrow the release range`
+      );
+    } else {
+      assertGitHubBodyLimit(
+        body,
+        "release notes",
+        "Set notes.render.overflow: summarize or narrow the release range"
+      );
+    }
     const report = buildNotesReport({
       body,
       changes,
       policy,
-      range
+      range,
+      overflow
     });
     report.config = configOrigin;
     report.source = policy.source;

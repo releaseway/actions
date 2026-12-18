@@ -27,8 +27,15 @@ import {
   combineHybridRecords,
   enforcePullRequestCoverage,
 } from "./provider.ts";
-import { renderReleaseNotes } from "./render.ts";
-import { buildNotesReport, bodyDigest } from "./report.ts";
+import {
+  renderReleaseNotes,
+  renderSummarizedReleaseNotes,
+} from "./render.ts";
+import {
+  buildNotesReport,
+  bodyDigest,
+  type NotesOverflow,
+} from "./report.ts";
 import { resolveRange } from "./range.ts";
 import {
   assertGitHubBodyLimit,
@@ -39,6 +46,8 @@ import {
 } from "./text.ts";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
+
+const SUMMARIZED_NOTICE = `Some sections list only how many changes they contain because the full release notes exceed GitHub's limit of ${GITHUB_RELEASE_BODY_MAX_CHARACTERS} characters. Breaking changes are listed in full.`;
 
 export interface PreparedNotes {
   body: string;
@@ -360,7 +369,7 @@ export async function prepareNotes(
       changes,
       providerDiagnostics,
     );
-    let body = renderReleaseNotes(changes, policy, {
+    const renderContext = {
       repository: options.repository,
       targetTag: range.targetTag,
       targetSha: range.targetSha,
@@ -368,19 +377,55 @@ export async function prepareNotes(
       baseSha: range.baseSha,
       firstRelease: range.firstRelease,
       intentionallyEmpty: range.empty && range.firstRelease,
-    });
-    body = withVisibleNotices(body, visibleNotices);
-    validatePreparedBody(body);
-    assertGitHubBodyLimit(
-      body,
-      "release notes",
-      "Narrow the release range",
+    };
+    let body = withVisibleNotices(
+      renderReleaseNotes(changes, policy, renderContext),
+      visibleNotices,
     );
+    validatePreparedBody(body);
+    let overflow: NotesOverflow = {
+      applied: false,
+      fullCharacters: null,
+      summarizedSections: [],
+    };
+    const fullCharacters = countCharacters(body);
+    if (
+      fullCharacters > GITHUB_RELEASE_BODY_MAX_CHARACTERS &&
+      policy.render.overflow === "summarize"
+    ) {
+      const summarized = renderSummarizedReleaseNotes(
+        changes,
+        policy,
+        renderContext,
+      );
+      body = withVisibleNotices(summarized.body, [
+        ...visibleNotices,
+        SUMMARIZED_NOTICE,
+      ]);
+      validatePreparedBody(body);
+      overflow = {
+        applied: true,
+        fullCharacters,
+        summarizedSections: summarized.summarizedSections,
+      };
+      assertGitHubBodyLimit(
+        body,
+        "summarized release notes",
+        `The full release notes had ${fullCharacters} characters. Narrow the release range`,
+      );
+    } else {
+      assertGitHubBodyLimit(
+        body,
+        "release notes",
+        "Set notes.render.overflow: summarize or narrow the release range",
+      );
+    }
     const report = buildNotesReport({
       body,
       changes,
       policy,
       range,
+      overflow,
     }) as unknown as Record<string, unknown>;
     report.config = configOrigin;
     report.source = policy.source;

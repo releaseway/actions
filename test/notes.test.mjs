@@ -19,7 +19,8 @@ import {
   prepareNotes,
   verifyReleaseBody,
 } from "../src/prepare.ts";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -485,4 +486,105 @@ test("report distinguishes mutable tag bases from pinned commit bases", () => {
     range: range(),
   });
   assert.equal(commitReport.metadata.rangeSelectionMutable, false);
+});
+
+test("render.overflow accepts error or summarize and defaults to error for every preset", () => {
+  for (const value of ["error", "summarize"]) {
+    const document = parseConfigText(`version: 1\nnotes:\n  render:\n    overflow: ${value}\n`, ".yml");
+    assert.equal(resolveConfig("standard", document).policy.render.overflow, value);
+  }
+  for (const value of ["truncate", "true", "{mode: summarize}"]) {
+    const document = parseConfigText(`version: 1\nnotes:\n  render:\n    overflow: ${value}\n`, ".yml");
+    assert.throws(() => resolveConfig("standard", document), /config\.notes\.render\.overflow/);
+  }
+  for (const preset of ["standard", "compact", "conventional", "changelog", "detailed", "scoped", "pull-requests", "hybrid"]) {
+    assert.equal(presetPolicy(preset).render.overflow, "error");
+    assert.equal(resolveConfig(preset, null).policy.render.overflow, "error");
+  }
+});
+
+function gitIn(cwd, ...args) {
+  return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
+}
+
+async function releaseFixture(t, messages) {
+  const root = await mkdtemp(join(tmpdir(), "releaseway-overflow-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const origin = join(root, "origin.git");
+  const workspace = join(root, "work");
+  execFileSync("git", ["init", "-q", "--bare", origin]);
+  execFileSync("git", ["init", "-q", "-b", "main", workspace]);
+  for (const [key, value] of [
+    ["user.email", "fixture@example.invalid"], ["user.name", "Fixture"],
+    ["commit.gpgsign", "false"], ["tag.gpgSign", "false"], ["core.hooksPath", "/dev/null"],
+  ]) gitIn(workspace, "config", key, value);
+  gitIn(workspace, "remote", "add", "origin", origin);
+  gitIn(workspace, "commit", "-q", "--allow-empty", "-m", "chore: base");
+  gitIn(workspace, "tag", "v1.0.0");
+  for (const message of messages) gitIn(workspace, "commit", "-q", "--allow-empty", "-m", message);
+  gitIn(workspace, "tag", "v1.1.0");
+  gitIn(workspace, "push", "-q", "origin", "main", "--tags");
+  const commit = gitIn(workspace, "rev-parse", "HEAD");
+  const prepare = async (name, render) => {
+    const runnerTemp = join(root, name);
+    await mkdir(runnerTemp);
+    const configPath = join(runnerTemp, "notes.yml");
+    const entries = Object.entries(render).map(([key, value]) => `    ${key}: ${value}\n`).join("");
+    await writeFile(configPath, `version: 1\nnotes:\n${entries ? `  render:\n${entries}` : "  {}\n"}`);
+    return prepareNotes({
+      inputs: simpleInputs({ notes: "standard", notesConfig: configPath }),
+      repository: "releaseway/example", tag: "v1.1.0", commit, workspace, runnerTemp,
+      api: { async publishedReleases() { return [{ tag: "v1.0.0", draft: false, prerelease: false }]; } },
+    });
+  };
+  return { prepare };
+}
+
+test("summarize keeps bodies within the limit byte-identical to error mode", async (t) => {
+  const fixture = await releaseFixture(t, ["feat(cli): add validation", "fix(core): handle spaces"]);
+  const error = await fixture.prepare("error", { overflow: "error" });
+  const summarize = await fixture.prepare("summarize", { overflow: "summarize" });
+  assert.equal(summarize.body, error.body);
+  const report = JSON.parse(await readFile(summarize.reportPath, "utf8"));
+  assert.deepEqual(report.overflow, { applied: false, fullCharacters: null, summarizedSections: [] });
+  assert.equal(report.effectivePolicy.render.overflow, "summarize");
+  assert.equal(JSON.parse(await readFile(error.reportPath, "utf8")).effectivePolicy.render.overflow, "error");
+});
+
+test("summarize replaces ordinary entries with counts while keeping breaking changes and the comparison", async (t) => {
+  const fixture = await releaseFixture(t, [
+    "feat(api)!: replace the request format\n\nBREAKING CHANGE: migrate every caller",
+    `feat(cli): ${"a".repeat(45_000)}`,
+    `feat(ui): ${"b".repeat(45_000)}`,
+    `fix(core): ${"c".repeat(45_000)}`,
+  ]);
+  await assert.rejects(fixture.prepare("default", {}), (error) =>
+    error.code === "INVALID_INPUT" &&
+    /^release notes has \d+ characters; .*125000.*notes\.render\.overflow: summarize/.test(error.message));
+  for (const [layout, sections] of [
+    ["standard", [["Features", 2], ["Fixes", 1]]],
+    ["changelog", [["Added", 2], ["Fixed", 1]]],
+    ["scoped", [["cli", 1], ["core", 1], ["ui", 1]]],
+  ]) {
+    const prepared = await fixture.prepare(layout, { layout, comparison: false, overflow: "summarize" });
+    const report = JSON.parse(await readFile(prepared.reportPath, "utf8"));
+    assert.equal(report.overflow.applied, true);
+    assert.ok(report.overflow.fullCharacters > 125_000, String(report.overflow.fullCharacters));
+    assert.deepEqual(report.overflow.summarizedSections, sections.map(([title]) => title));
+    assert.equal(report.body.characters, [...prepared.body].length);
+    assert.match(prepared.body, /^> \*\*Note:\*\* Some sections list only how many changes they contain because the full release notes exceed GitHub's limit of 125000 characters\./);
+    assert.match(prepared.body, /## Breaking Changes\n\n- \*\*api:\*\* replace the request format .*\n  - migrate every caller\n/);
+    for (const [title, count] of sections) {
+      assert.match(prepared.body, new RegExp(`## ${title}\\n\\n- ${count} ${count === 1 ? "change" : "changes"} not listed\\n`));
+    }
+    assert.doesNotMatch(prepared.body, /aaaa|bbbb|cccc/);
+    assert.match(prepared.body, /\*\*Full Changelog:\*\* \[v1\\\.0\\\.0\.\.\.v1\\\.1\\\.0\]/);
+  }
+});
+
+test("summarize still fails when breaking changes alone exceed the limit", async (t) => {
+  const fixture = await releaseFixture(t, [`feat!: ${"z".repeat(125_001)}`]);
+  await assert.rejects(fixture.prepare("breaking", { overflow: "summarize" }), (error) =>
+    error.code === "INVALID_INPUT" &&
+    /^summarized release notes has \d+ characters; .*125000.*The full release notes had \d+ characters/.test(error.message));
 });

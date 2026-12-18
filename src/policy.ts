@@ -41,10 +41,13 @@ export interface ClassificationPolicy {
   breakingLabels: string[];
 }
 
+export type OverflowPolicy = "error" | "summarize";
+
 export interface RenderPolicy {
   layout: RenderLayout;
   authors: boolean;
   comparison: boolean;
+  overflow: OverflowPolicy;
 }
 
 export interface EffectiveNotesPolicy {
@@ -129,6 +132,7 @@ function basePolicy(preset: NotesMode, layout: RenderLayout): EffectiveNotesPoli
       layout,
       authors: layout === "detailed",
       comparison: true,
+      overflow: "error",
     },
     unmatched: "error",
   };

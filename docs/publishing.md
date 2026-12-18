@@ -143,6 +143,7 @@ notes:
     layout: standard
     authors: false
     comparison: true
+    overflow: error
 ```
 
 Arrays replace preset arrays; they are not concatenated. Unknown keys, duplicate
@@ -161,6 +162,7 @@ The configurable axes are:
 - `filter.exclude`: types, scopes, labels, authors, and bots
 - `render.layout`: `standard`, `compact`, `conventional`, `changelog`, `detailed`, or `scoped`
 - `render.authors` and `render.comparison`
+- `render.overflow`: `error` (default) or `summarize`
 - `unmatched`: `error` or `omit`, only for `source: pull-requests`
 
 Commit-only sources cannot request label classification, label filtering, or bot
@@ -178,6 +180,30 @@ notes:
 
 `configuration-file` is a repository path understood by GitHub's native generator, not a
 Releaseway local template.
+
+### Release notes longer than GitHub allows
+
+GitHub accepts at most 125,000 characters in a release body
+([Bounded execution](#bounded-execution)). With the default
+`render.overflow: error`, longer generated notes fail before anything is
+published. The error gives the character count and the limit.
+
+`render.overflow: summarize` shortens generated notes only when the full body
+is over the limit; a body within the limit is unchanged. A summarized body:
+
+- keeps the Breaking Changes section in full;
+- keeps every other section heading but replaces its entries with one line such
+  as `- 12 changes not listed`. In the `scoped` layout, each scope heading gets
+  one such line;
+- starts with a notice that sections were shortened to fit GitHub's limit;
+- ends with the comparison link even when `render.comparison` is false.
+
+If the summarized body is still over the limit, for example because the breaking
+changes alone exceed it, preparation fails with both character counts. The
+report's `overflow` records whether the body was summarized (`applied`), the full
+body's `fullCharacters` and the `summarizedSections`. `notes-existing: verify`
+compares an existing Release with the summarized body. `notes: github` and
+`notes: file` are never summarized.
 
 ## Range selection
 
@@ -383,8 +409,10 @@ included/excluded identities, diagnostics, metadata-mutability flags, and final 
 SHA-256/byte length for custom generation. Every report's `body` also records
 `characters`, the Unicode code point count. Prepared bodies add
 `characterLimit: 125000`; preserved bodies omit it because the limit does not
-apply to them. `notes-state` remains the authoritative lifecycle outcome after
-publication verification.
+apply to them. Custom generation reports also contain `overflow`
+([long release notes](#release-notes-longer-than-github-allows)).
+`notes-state` remains the authoritative lifecycle outcome after publication
+verification.
 
 ## Release lifecycle guarantees
 

@@ -38,6 +38,13 @@ export interface NotesReport {
     characters: number;
     characterLimit: number;
   };
+  overflow: NotesOverflow;
+}
+
+export interface NotesOverflow {
+  applied: boolean;
+  fullCharacters: number | null;
+  summarizedSections: string[];
 }
 
 export function bodyDigest(body: string): string {
@@ -49,6 +56,7 @@ export function buildNotesReport(options: {
   changes: ClassifiedChanges;
   policy: EffectiveNotesPolicy;
   range: RangeResolution;
+  overflow?: NotesOverflow;
 }): NotesReport {
   return {
     version: 1,
@@ -82,6 +90,11 @@ export function buildNotesReport(options: {
       bytes: Buffer.byteLength(options.body, "utf8"),
       characters: countCharacters(options.body),
       characterLimit: GITHUB_RELEASE_BODY_MAX_CHARACTERS,
+    },
+    overflow: options.overflow ?? {
+      applied: false,
+      fullCharacters: null,
+      summarizedSections: [],
     },
   };
 }

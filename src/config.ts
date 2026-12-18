@@ -482,7 +482,7 @@ function applyRender(
 ): void {
   const path = "config.notes.render";
   const render = object(value, path);
-  assertKeys(render, ["layout", "authors", "comparison"], path);
+  assertKeys(render, ["layout", "authors", "comparison", "overflow"], path);
   if (render.layout !== undefined) {
     policy.render.layout = enumValue(
       render.layout,
@@ -507,6 +507,13 @@ function applyRender(
     policy.render.comparison = booleanValue(
       render.comparison,
       path + ".comparison",
+    );
+  }
+  if (render.overflow !== undefined) {
+    policy.render.overflow = enumValue(
+      render.overflow,
+      path + ".overflow",
+      ["error", "summarize"] as const,
     );
   }
 }
