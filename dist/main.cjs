@@ -12237,12 +12237,18 @@ async function prepareNotes(options) {
       summarizedSections: []
     };
     const fullCharacters = countCharacters(body);
+    let summarized = null;
     if (fullCharacters > policy.render.maxCharacters && policy.render.overflow === "summarize") {
-      const summarized = renderSummarizedReleaseNotes(
+      const candidate = renderSummarizedReleaseNotes(
         changes,
         policy,
         renderContext
       );
+      if (candidate.summarizedSections.length > 0 || fullCharacters > GITHUB_RELEASE_BODY_MAX_CHARACTERS) {
+        summarized = candidate;
+      }
+    }
+    if (summarized) {
       body = withVisibleNotices(summarized.body, [
         ...visibleNotices,
         summarizedNotice(policy.render.maxCharacters)

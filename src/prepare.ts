@@ -394,15 +394,27 @@ export async function prepareNotes(
       summarizedSections: [],
     };
     const fullCharacters = countCharacters(body);
+    let summarized: ReturnType<typeof renderSummarizedReleaseNotes> | null =
+      null;
     if (
       fullCharacters > policy.render.maxCharacters &&
       policy.render.overflow === "summarize"
     ) {
-      const summarized = renderSummarizedReleaseNotes(
+      const candidate = renderSummarizedReleaseNotes(
         changes,
         policy,
         renderContext,
       );
+      // Breaking changes are always listed in full. When nothing else can be
+      // shortened, the full body is kept unless GitHub would reject it.
+      if (
+        candidate.summarizedSections.length > 0 ||
+        fullCharacters > GITHUB_RELEASE_BODY_MAX_CHARACTERS
+      ) {
+        summarized = candidate;
+      }
+    }
+    if (summarized) {
       body = withVisibleNotices(summarized.body, [
         ...visibleNotices,
         summarizedNotice(policy.render.maxCharacters),

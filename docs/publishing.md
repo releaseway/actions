@@ -211,12 +211,15 @@ A summarized body:
 If the summarized body is still over GitHub's 125,000-character limit, for
 example because the breaking changes alone exceed it, preparation fails with
 both character counts. A summarized body over the budget but within the limit
-is published, because Breaking Changes are always listed in full. The
+is published, because Breaking Changes are always listed in full. When nothing
+but Breaking Changes can be shortened, the body is kept as it is and carries no
+notice, unless it is over 125,000 characters. The
 report's `overflow` records whether the body was summarized (`applied`), the full
 body's `fullCharacters` and the `summarizedSections`. `notes-existing: verify`
 compares an existing Release with the summarized body, so a Release whose
 30,000 to 125,000 character body was published in full by an earlier version
-needs `render.overflow: error` to verify. `notes: github` and
+needs `render.overflow: error` to verify. The same applies when `auto`
+resumes a draft that an earlier version created from such a body. `notes: github` and
 `notes: file` are never summarized.
 
 ## Range selection

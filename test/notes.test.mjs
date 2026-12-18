@@ -665,6 +665,16 @@ test("full custom bodies above 1 MiB still reach the character limit and summari
   assert.match(prepared.body, /## Features\n\n- 9 changes not listed\n/);
 });
 
+test("a body of only breaking changes over the budget is kept in full without a false notice", async (t) => {
+  const fixture = await releaseFixture(t, [`feat!: ${"z".repeat(40_000)}`]);
+  const prepared = await fixture.prepare("default", {});
+  const report = JSON.parse(await readFile(prepared.reportPath, "utf8"));
+  assert.deepEqual(report.overflow, { applied: false, fullCharacters: null, summarizedSections: [] });
+  assert.ok(report.body.characters > 30_000 && report.body.characters < 125_000);
+  assert.doesNotMatch(prepared.body, /Some sections list only/);
+  assert.match(prepared.body, /zzzz/);
+});
+
 test("summarize still fails when breaking changes alone exceed the limit", async (t) => {
   const fixture = await releaseFixture(t, [`feat!: ${"z".repeat(125_001)}`]);
   await assert.rejects(fixture.prepare("breaking", { overflow: "summarize" }), (error) =>
