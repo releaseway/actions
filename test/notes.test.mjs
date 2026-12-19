@@ -562,13 +562,14 @@ test("bodies between the 30,000-character reading budget and GitHub's limit are 
   const optOutReport = JSON.parse(await readFile(optOut.reportPath, "utf8"));
   assert.deepEqual(optOutReport.overflow, { applied: false, fullCharacters: null, summarizedSections: [] });
   assert.ok(optOutReport.body.characters > 30_000 && optOutReport.body.characters < 125_000);
-  assert.match(optOut.body, /aaaa/);
+  assert.match(optOut.body, /a{200}/);
   const byDefault = await fixture.prepare("default", {});
   const report = JSON.parse(await readFile(byDefault.reportPath, "utf8"));
   assert.equal(report.overflow.applied, true);
   assert.equal(report.overflow.fullCharacters, optOutReport.body.characters);
   assert.ok(report.body.characters < 30_000);
-  assert.doesNotMatch(byDefault.body, /aaaa|bbbb|cccc/);
+  // Long runs only: a short run such as "cccc" can occur in a commit SHA of the compare link.
+  assert.doesNotMatch(byDefault.body, /a{200}|b{200}|c{200}/);
 });
 
 test("render.maxCharacters defaults to 30000 and accepts integers from 1 to 125000 only", () => {
@@ -590,7 +591,7 @@ test("render.maxCharacters moves the summarization threshold and the notice foll
   ]);
   const wide = await fixture.prepare("wide", { maxCharacters: 60_000 });
   assert.equal(JSON.parse(await readFile(wide.reportPath, "utf8")).overflow.applied, false);
-  assert.match(wide.body, /aaaa/);
+  assert.match(wide.body, /a{200}/);
   const narrow = await fixture.prepare("narrow", { maxCharacters: 10_000 });
   const report = JSON.parse(await readFile(narrow.reportPath, "utf8"));
   assert.equal(report.overflow.applied, true);
@@ -645,7 +646,7 @@ test("summarize replaces ordinary entries with counts while keeping breaking cha
     for (const [title, count] of sections) {
       assert.match(prepared.body, new RegExp(`## ${title}\\n\\n- ${count} ${count === 1 ? "change" : "changes"} not listed\\n`));
     }
-    assert.doesNotMatch(prepared.body, /aaaa|bbbb|cccc/);
+    assert.doesNotMatch(prepared.body, /a{200}|b{200}|c{200}/);
     assert.match(prepared.body, /\*\*Full Changelog:\*\* \[v1\\\.0\\\.0\.\.\.v1\\\.1\\\.0\]/);
   }
 });
