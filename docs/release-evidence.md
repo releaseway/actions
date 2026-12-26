@@ -9,8 +9,10 @@ The Python helpers and policy files are identical in those three repositories.
 
 ## Approve a new candidate
 
-Wait for successful branch CI at the exact candidate SHA. Tags have a separate
-identity check that reuses branch CI rather than running the full matrix again.
+Push the candidate to `main` and wait for successful branch CI at its exact SHA.
+Other branches run CI only through pull requests, whose results releases do not
+accept. Tags have a separate identity check that reuses branch CI rather than
+running the full matrix again.
 The fixed `validation` check completes for both full and documentation paths.
 
 Choose the release path:
