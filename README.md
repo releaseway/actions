@@ -19,6 +19,9 @@ project; Releaseway handles the release and file-verification steps around them.
 - **Deploy those files to GitHub Pages:** call the optional
   [Pages reusable workflow](distribute/README.md#optional-github-pages-workflow) at
   job level, using Release assets or a same-run build artifact.
+- **Recover from missing runners:** add the
+  [`rerun-unassigned` listener](docs/rerun-unassigned.md) to rerun only the jobs that
+  GitHub cancelled without a hosted runner.
 
 ## One workflow, no additional App
 

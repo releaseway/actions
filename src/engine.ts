@@ -1,4 +1,5 @@
 import { runPrepare } from "./prepare-action.ts";
+import { runRerunUnassigned } from "./rerun-unassigned.ts";
 import process from "node:process";
 
 import { publicContract } from "./contract.ts";
@@ -11,6 +12,10 @@ async function main(argv: readonly string[]): Promise<void> {
   const command = argv[0];
   if (command === "release-prepare") {
     runPrepare();
+    return;
+  }
+  if (command === "rerun-unassigned") {
+    await runRerunUnassigned();
     return;
   }
 
