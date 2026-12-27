@@ -1,0 +1,40 @@
+name: Rerun jobs without a runner
+description: Rerun the jobs that GitHub cancelled because no hosted runner picked them up. Any other failure stops it.
+inputs:
+  run-id:
+    description: Workflow run to check. Defaults to the run of a workflow_run event.
+    default: ${{ github.event.workflow_run.id }}
+  result-jobs:
+    description: Names of jobs that only report the result of earlier jobs, one per line.
+    default: ""
+  max-attempts:
+    description: Stop when the run has reached this many attempts, counting the first.
+    default: "4"
+  dry-run:
+    description: Report the decision without requesting a rerun.
+    default: "false"
+  token:
+    description: Token with actions write and checks read access to this repository.
+    default: ${{ github.token }}
+outputs:
+  state:
+    description: requested, planned for a dry run, or skipped.
+    value: ${{ steps.rerun.outputs.state }}
+  reason:
+    description: Why the run was rerun or left alone.
+    value: ${{ steps.rerun.outputs.reason }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "24"
+    - id: rerun
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        INPUT_RUN_ID: ${{ inputs.run-id }}
+        INPUT_RESULT_JOBS: ${{ inputs.result-jobs }}
+        INPUT_MAX_ATTEMPTS: ${{ inputs.max-attempts }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+      run: node "$GITHUB_ACTION_PATH/../dist/engine.cjs" rerun-unassigned
