@@ -68,6 +68,11 @@ Read the publication summary to distinguish the reused approval from this candid
 `current CI` identifies this candidate's checks. `verification` reports whether the
 release used a fresh full approval or an equivalent approval.
 
+To let the release workflow create the tag, dispatch it with the new `tag` and the
+candidate's full `commit` SHA on `main`. It checks the CI and acceptance evidence first
+and creates the tag only when they pass. The tag never moves: a retry accepts the same
+binding and rejects another commit. Omit `commit` to publish a tag you pushed yourself.
+
 The private `package.json` version is build metadata. Published Action versions
 come from Git tags, and all entry points share the same release SHA.
 
